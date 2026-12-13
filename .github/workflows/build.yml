@@ -1,36 +1,57 @@
-name: Build extension
+name: Build and Deploy Extension
+
 on:
   push:
   workflow_dispatch:
+
 permissions:
   contents: read
   pages: write
   id-token: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
+          
       - name: Unzip
         run: unzip -q -o *.zip
+        
       - name: Install
         run: npm ci
         working-directory: paperback-internet-archive
+        
       - name: Offline tests
         run: npm run test:offline
         working-directory: paperback-internet-archive
+        
       - name: Test against archive.org
         run: npm run test:live
         working-directory: paperback-internet-archive
+        
       - name: Bundle
         run: npm run bundle
         working-directory: paperback-internet-archive
-      - uses: actions/upload-pages-artifact@v5
+        
+      # This step uploads the files but does NOT deploy them
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v5
         with:
           path: paperback-internet-archive/bundles
-      - uses: actions/deploy-pages@v5
+
+  deploy:
+    # This ensures the deploy only starts after the build job is completely done
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
