@@ -77,7 +77,7 @@ export class XoxoComics implements SearchResultsProviding, MangaProviding, Chapt
         const results: PartialSourceManga[] = cards.map(card => App.createPartialSourceManga({
             mangaId: card.id,
             title: card.title,
-            image: card.image,
+            image: card.image ?? `${BASE_URL}/favicon.ico`,
         }))
         const $ = this.cheerio.load(html)
         const hasNext = $('a.next-page, a[rel="next"]').length > 0
@@ -122,7 +122,7 @@ export class XoxoComics implements SearchResultsProviding, MangaProviding, Chapt
             id: path,
             mangaInfo: App.createMangaInfo({
                 titles: [title],
-                image: cover,
+                image: cover ?? `${BASE_URL}/favicon.ico`,
                 author,
                 artist: author,
                 desc: description,
@@ -266,7 +266,7 @@ export class XoxoComics implements SearchResultsProviding, MangaProviding, Chapt
             section.items = cards.map(card => App.createPartialSourceManga({
                 mangaId: card.id,
                 title: card.title,
-                image: card.image,
+                image: card.image ?? `${BASE_URL}/favicon.ico`,
             }))
             sectionCallback(section)
         }
