@@ -1,0 +1,13 @@
+XOXO Comics Paperback 0.8 port
+================================
+
+Ported from the XOXO Comics Mihon source in:
+https://github.com/keiyoushi/extensions-source/tree/main/src/en/xoxocomics
+and the shared WPComics implementation:
+https://github.com/keiyoushi/extensions-source/tree/main/lib-multisrc/wpcomics
+
+Source snapshot: f8ef75b49256ddacb56b2595b1e5a5d1de0b4afc
+Original source is Apache License 2.0. The containing Paperback project includes
+the Apache 2.0 license text in its LICENSE file.
+
+This TypeScript port is not affiliated with XOXO Comics, Keiyoushi, Mihon or Paperback.
