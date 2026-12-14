@@ -22,25 +22,32 @@ export interface ComicChapter {
     time?: Date
 }
 
+function normalizeSiteURL(value: string): string {
+    const trimmed = value.trim()
+    if (!trimmed || /^(javascript|data):/i.test(trimmed)) {
+        throw new Error('XOXO Comics returned an invalid link')
+    }
+    if (trimmed.startsWith('//')) return `https:${trimmed}`
+    if (/^https?:\/\//i.test(trimmed)) return trimmed
+    return `${BASE_URL}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`
+}
+
 export function sitePath(value: string): string {
-    const url = new URL(value, BASE_URL)
-    if (url.hostname !== new URL(BASE_URL).hostname) {
+    const normalized = normalizeSiteURL(value)
+    const match = /^https?:\/\/([^/?#]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(normalized)
+    if (!match || match[1].toLowerCase() !== 'xoxocomic.com') {
         throw new Error('XOXO Comics returned a link outside its website')
     }
-    return `${url.pathname}${url.search}${url.hash}`
+    return `${match[2] || '/'}${match[3] || ''}${match[4] || ''}`
 }
 
 export function imageUrl(value: string | undefined): string | undefined {
     if (!value) return undefined
     const trimmed = value.trim()
-    if (!trimmed || trimmed.startsWith('data:')) return undefined
-    try {
-        const url = new URL(trimmed, BASE_URL)
-        if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
-        return url.toString()
-    } catch {
-        return undefined
-    }
+    if (!trimmed || /^(data|javascript):/i.test(trimmed)) return undefined
+    const normalized = normalizeSiteURL(trimmed)
+    if (!/^https?:\/\//i.test(normalized)) return undefined
+    return normalized
 }
 
 export function parseDate(value: string): Date | undefined {
