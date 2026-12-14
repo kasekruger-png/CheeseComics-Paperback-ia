@@ -22,6 +22,27 @@ jobs:
       - name: Unzip and add XOXO Comics
         run: |
           unzip -q -o *.zip
+
+          # Update the Paperback 0.8 repository metadata before bundling.
+          node <<'NODE'
+          const fs = require('node:fs');
+          const packagePath = 'paperback-internet-archive/package.json';
+          const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf8'));
+          pkg.repositoryName = "Cheese's Comics Extensions";
+          pkg.description = 'Paperback 0.8 extensions: Internet Archive and XOXO Comics.';
+          pkg.repository = {
+            type: 'git',
+            url: 'git+https://github.com/kasekruger-png/CheeseComics-Paperback-ia.git'
+          };
+          pkg.homepage = 'https://kasekruger-png.github.io/CheeseComics-Paperback-ia/';
+          fs.writeFileSync(packagePath, JSON.stringify(pkg, null, 2) + '\n');
+          NODE
+
+          # Replace any references left behind by the old GitHub repository name.
+          find paperback-internet-archive -type f \( -name '*.md' -o -name '*.json' \) -exec sed -i \
+            -e 's#https://kasekruger-png.github.io/paperback-ia#https://kasekruger-png.github.io/CheeseComics-Paperback-ia#g' \
+            -e 's#https://github.com/kasekruger-png/paperback-ia#https://github.com/kasekruger-png/CheeseComics-Paperback-ia#g' {} +
+
           mkdir -p paperback-internet-archive/src/XoxoComics
           cp -R xoxo-port/src/XoxoComics/. paperback-internet-archive/src/XoxoComics/
           sed -i "s/author: 'port of the Keiyoushi extension'/author: 'Cheese10'/" paperback-internet-archive/src/InternetArchive/InternetArchive.ts
