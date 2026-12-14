@@ -1,0 +1,29 @@
+name: Inspect Paperback project layout
+
+on:
+  push:
+    branches:
+      - xoxo-port-work
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract source project
+        run: |
+          mkdir -p inspected
+          unzip -q paperback-internet-archive.zip -d inspected
+          echo "=== FILE TREE ==="
+          find inspected -maxdepth 5 -type f | sort
+      - name: Upload extracted project for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: paperback-source-inspection
+          path: inspected/
+          if-no-files-found: error
+          retention-days: 2
