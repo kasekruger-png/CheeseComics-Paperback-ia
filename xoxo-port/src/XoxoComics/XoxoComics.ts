@@ -51,7 +51,8 @@ export class XoxoComics implements SearchResultsProviding, MangaProviding, Chapt
     }
 
     private absolute(path: string): string {
-        return new URL(path, BASE_URL).toString()
+        if (/^https?:\/\//i.test(path)) return path
+        return `${BASE_URL}${path.startsWith('/') ? '' : '/'}${path}`
     }
 
     private parseCards(html: string, latest = false): ComicCard[] {
@@ -230,18 +231,13 @@ export class XoxoComics implements SearchResultsProviding, MangaProviding, Chapt
 
         // The original Mihon source notes that keyword search and Genre/Status filters do not combine.
         if (query || tags.length === 0) {
-            const search = new URL(`${BASE_URL}/${SEARCH_PATH}`)
-            search.searchParams.set('keyword', query)
-            search.searchParams.set('page', String(page))
-            url = search.toString()
+            url = `${this.absolute(SEARCH_PATH)}?keyword=${encodeURIComponent(query)}&page=${page}`
         } else {
             const genre = tags.find(tag => tag.id.startsWith('genre.'))?.id.slice('genre.'.length)
             const status = tags.find(tag => tag.id.startsWith('status.'))?.id.slice('status.'.length)
-            const filtered = new URL(genre ? `/${encodeURIComponent(genre)}` : '/', BASE_URL)
-            if (status && status !== 'all') filtered.searchParams.set('status', status)
-            filtered.searchParams.set('page', String(page))
-            filtered.searchParams.set('sort', '0')
-            url = filtered.toString()
+            const filterPath = genre ? `/${encodeURIComponent(genre)}` : '/'
+            const params = [status && status !== 'all' ? `status=${encodeURIComponent(status)}` : '', `page=${page}`, 'sort=0'].filter(Boolean).join('&')
+            url = `${this.absolute(filterPath)}?${params}`
         }
 
         const html = await this.fetch(url)
