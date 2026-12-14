@@ -47,6 +47,10 @@ jobs:
         run: npm run test:live
         working-directory: paperback-internet-archive
 
+      - name: Test XOXO against live site
+        run: node test/live-xoxo.js
+        working-directory: paperback-internet-archive
+
       - name: Bundle
         run: npm run bundle
         working-directory: paperback-internet-archive
