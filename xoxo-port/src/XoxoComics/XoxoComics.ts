@@ -14,7 +14,7 @@ export const XoxoComicsInfo: SourceInfo = {
     version: '1.0.0',
     name: 'XOXO Comics',
     icon: 'icon.png',
-    author: 'Paperback port based on the Keiyoushi Mihon extension',
+    author: 'Cheese10',
     description: 'Comic listings, series details, issues and pages from xoxocomic.com',
     // The site hosts a broad range of comics, including titles identified by the site as intended for mature readers.
     contentRating: ContentRating.MATURE,
