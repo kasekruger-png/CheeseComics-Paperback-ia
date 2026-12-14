@@ -26,6 +26,7 @@ jobs:
           cp -R xoxo-port/src/XoxoComics/. paperback-internet-archive/src/XoxoComics/
           sed -i "s/author: 'port of the Keiyoushi extension'/author: 'Cheese10'/" paperback-internet-archive/src/InternetArchive/InternetArchive.ts
           cp xoxo-port/test/offline-xoxo.js paperback-internet-archive/test/offline-xoxo.js
+          cp xoxo-port/test/live-xoxo.js paperback-internet-archive/test/live-xoxo.js
 
       - name: Install
         run: npm ci
