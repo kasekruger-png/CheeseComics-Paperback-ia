@@ -14,38 +14,50 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      
+
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-          
-      - name: Unzip
-        run: unzip -q -o *.zip
-        
+
+      - name: Unzip and add XOXO Comics
+        run: |
+          unzip -q -o *.zip
+          mkdir -p paperback-internet-archive/src/XoxoComics
+          cp -R xoxo-port/src/XoxoComics/. paperback-internet-archive/src/XoxoComics/
+          sed -i "s/author: 'port of the Keiyoushi extension'/author: 'Cheese10'/" paperback-internet-archive/src/InternetArchive/InternetArchive.ts
+          cp xoxo-port/test/offline-xoxo.js paperback-internet-archive/test/offline-xoxo.js
+
       - name: Install
         run: npm ci
         working-directory: paperback-internet-archive
-        
+
+      - name: Type check
+        run: npm run typecheck
+        working-directory: paperback-internet-archive
+
       - name: Offline tests
         run: npm run test:offline
         working-directory: paperback-internet-archive
-        
+
+      - name: XOXO Comics offline tests
+        run: node test/offline-xoxo.js
+        working-directory: paperback-internet-archive
+
       - name: Test against archive.org
         run: npm run test:live
         working-directory: paperback-internet-archive
-        
+
       - name: Bundle
         run: npm run bundle
         working-directory: paperback-internet-archive
-        
-      # This step uploads the files but does NOT deploy them
+
       - name: Upload Pages Artifact
         uses: actions/upload-pages-artifact@v5
         with:
           path: paperback-internet-archive/bundles
 
   deploy:
-    # This ensures the deploy only starts after the build job is completely done
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     environment:
