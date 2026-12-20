@@ -187,6 +187,11 @@ export class XoxoComics implements SearchResultsProviding, MangaProviding, Chapt
         // No homepage sections: XOXO's homepage endpoint is blocked for this client.
     }
 
+    async getViewMoreItems(_homepageSectionId: string, _metadata: any): Promise<PagedResults> {
+        // No homepage sections are published, so there are no view-more results.
+        return App.createPagedResults({ results: [], metadata: undefined });
+    }
+
     async getSearchTags(): Promise<TagSection[]> {
         // The site's /comic-list filter page can deny automated requests (HTTP 403).
         // Keep the source usable without making repository startup depend on that page.
