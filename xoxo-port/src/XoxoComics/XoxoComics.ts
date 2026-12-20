@@ -1,7 +1,7 @@
 // Ported to Paperback 0.8 from Keiyoushi's Mihon extension (Apache-2.0); see NOTICE.
 import {
-    BadgeColor, Chapter, ChapterDetails, ChapterProviding, ContentRating, HomePageSectionsProviding,
-    HomeSection, HomeSectionType, MangaProviding, PagedResults, PartialSourceManga, SearchField,
+    BadgeColor, Chapter, ChapterDetails, ChapterProviding, ContentRating,
+    MangaProviding, PagedResults, PartialSourceManga, SearchField,
     SearchRequest, SearchResultsProviding, SourceInfo, SourceIntents, SourceManga, TagSection,
 } from '@paperback/types'
 import type { CheerioAPI } from 'cheerio'
@@ -20,20 +20,15 @@ export const XoxoComicsInfo: SourceInfo = {
     contentRating: ContentRating.MATURE,
     websiteBaseURL: BASE_URL,
     sourceTags: [{ text: 'Comics', type: BadgeColor.GREY }],
-    intents: SourceIntents.MANGA_CHAPTERS | SourceIntents.HOMEPAGE_SECTIONS,
+    intents: SourceIntents.MANGA_CHAPTERS,
 }
-
-const SECTIONS = [
-    { id: 'popular', title: 'Popular Comics', path: POPULAR_PATH },
-    { id: 'latest', title: 'Latest Updates', path: LATEST_PATH },
-]
 
 const LIST_SELECTOR = 'div.items div.item'
 const LATEST_SELECTOR = 'li.row'
 const CHAPTER_SELECTOR = 'div.list-chapter li.row:not(.heading)'
 const PAGE_SELECTOR = 'div.page-chapter > img, li.blocks-gallery-item img'
 
-export class XoxoComics implements SearchResultsProviding, MangaProviding, ChapterProviding, HomePageSectionsProviding {
+export class XoxoComics implements SearchResultsProviding, MangaProviding, ChapterProviding {
     constructor(private cheerio: CheerioAPI) {}
 
     readonly requestManager = App.createRequestManager({ requestsPerSecond: 2, requestTimeout: 30000 })
@@ -226,32 +221,5 @@ export class XoxoComics implements SearchResultsProviding, MangaProviding, Chapt
         return this.searchPage(request, metadata?.page ?? 1)
     }
 
-    async getHomePageSections(sectionCallback: (section: HomeSection) => void): Promise<void> {
-        for (const sectionInfo of SECTIONS) {
-            const section = App.createHomeSection({
-                id: sectionInfo.id,
-                title: sectionInfo.title,
-                type: HomeSectionType.singleRowNormal,
-                containsMoreItems: true,
-            })
-            sectionCallback(section)
-            const html = await this.fetch(this.absolute(`/${sectionInfo.path}`))
-            const cards = this.parseCards(html, sectionInfo.id === 'latest')
-            section.items = cards.map(card => App.createPartialSourceManga({
-                mangaId: card.id,
-                title: card.title,
-                image: card.image ?? `${BASE_URL}/favicon.ico`,
-            }))
-            sectionCallback(section)
-        }
-    }
 
-    async getViewMoreItems(homepageSectionId: string, metadata: any): Promise<PagedResults> {
-        const section = SECTIONS.find(item => item.id === homepageSectionId)
-        if (!section) throw new Error(`Unknown homepage section: ${homepageSectionId}`)
-        const page = metadata?.page ?? 1
-        const url = this.absolute(`/${section.path}?page=${page}`)
-        const html = await this.fetch(url)
-        return this.pagedResults(this.parseCards(html, section.id === 'latest'), html, page)
-    }
 }
