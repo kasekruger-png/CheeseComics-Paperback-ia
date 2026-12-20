@@ -6,7 +6,7 @@ import {
 } from '@paperback/types'
 import type { CheerioAPI } from 'cheerio'
 import {
-    BASE_URL, ComicCard, ComicChapter, LATEST_PATH, POPULAR_PATH, SEARCH_PATH, STATUS_FILTERS,
+    BASE_URL, ComicCard, ComicChapter, SEARCH_PATH, STATUS_FILTERS,
     imageUrl, parseDate, sitePath, slugFromHref,
 } from './parser'
 
