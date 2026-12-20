@@ -72,6 +72,28 @@ jobs:
         run: GITHUB_REPOSITORY='kasekruger-png/CheeseComics-Paperback-ia' npm run bundle
         working-directory: paperback-internet-archive
 
+      - name: Ensure the Paperback 0.8 install URL ends with a slash
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = 'bundles/index.html';
+          let html = fs.readFileSync(path, 'utf8');
+          const encodedBase = 'url=https%3A%2F%2Fkasekruger-png.github.io%2Fcheesecomics-paperback-ia';
+          const fixedBase = encodedBase + '%2F';
+          const count = html.split(encodedBase + '"').length - 1;
+          if (count < 1) {
+            throw new Error('Could not find the generated Add to Paperback URL to fix.');
+          }
+          html = html.replaceAll(encodedBase + '"', fixedBase + '"');
+          html = html.replaceAll(
+            '<p>https://kasekruger-png.github.io/cheesecomics-paperback-ia</p>',
+            '<p>https://kasekruger-png.github.io/cheesecomics-paperback-ia/</p>'
+          );
+          fs.writeFileSync(path, html);
+          console.log('Added trailing slash to ' + count + ' Paperback install link(s).');
+          NODE
+        working-directory: paperback-internet-archive
+
       - name: Upload Pages Artifact
         uses: actions/upload-pages-artifact@v5
         with:
