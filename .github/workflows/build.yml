@@ -72,25 +72,29 @@ jobs:
         run: GITHUB_REPOSITORY='kasekruger-png/CheeseComics-Paperback-ia' npm run bundle
         working-directory: paperback-internet-archive
 
-      - name: Ensure the Paperback 0.8 install URL ends with a slash
+      - name: Correct the Paperback 0.8 install URL
         run: |
           node <<'NODE'
           const fs = require('node:fs');
           const path = 'bundles/index.html';
           let html = fs.readFileSync(path, 'utf8');
-          const encodedBase = 'url=https%3A%2F%2Fkasekruger-png.github.io%2Fcheesecomics-paperback-ia';
-          const fixedBase = encodedBase + '%2F';
-          const count = html.split(encodedBase + '"').length - 1;
-          if (count < 1) {
-            throw new Error('Could not find the generated Add to Paperback URL to fix.');
+
+          const oldEncoded = 'https%3A%2F%2Fkasekruger-png.github.io%2Fcheesecomics-paperback-ia%2F';
+          const newEncoded = 'https%3A%2F%2Fkasekruger-png.github.io%2FCheeseComics-Paperback-ia%2F';
+          if (!html.includes(oldEncoded)) {
+            throw new Error('Expected lowercase install URL was not found in generated index.html');
           }
-          html = html.replaceAll(encodedBase + '"', fixedBase + '"');
+          html = html.replaceAll(oldEncoded, newEncoded);
           html = html.replaceAll(
-            '<p>https://kasekruger-png.github.io/cheesecomics-paperback-ia</p>',
-            '<p>https://kasekruger-png.github.io/cheesecomics-paperback-ia/</p>'
+            'https://kasekruger-png.github.io/cheesecomics-paperback-ia/',
+            'https://kasekruger-png.github.io/CheeseComics-Paperback-ia/'
           );
           fs.writeFileSync(path, html);
-          console.log('Added trailing slash to ' + count + ' Paperback install link(s).');
+
+          if (!html.includes(newEncoded)) {
+            throw new Error('Corrected Paperback install URL was not written.');
+          }
+          console.log('Corrected Add to Paperback link to the case-sensitive Pages URL.');
           NODE
         working-directory: paperback-internet-archive
 
