@@ -59,7 +59,9 @@ xoxo.requestManager.schedule = async ({ url }) => {
     assert.deepEqual(sections.map(s => s.id), ['popular', 'popular', 'latest', 'latest'])
 
     const tags = await xoxo.getSearchTags()
-    assert.equal(tags.length, 2)
-    assert.equal(tags[1].tags.length, 2)
+    assert.equal(tags.length, 1)
+    assert.equal(tags[0].id, 'status')
+    assert.equal(tags[0].tags.length, 3)
+    assert.ok(!xoxoCalls.some(url => url.includes('/comic-list')))
     console.log('All XOXO Comics offline tests passed')
 })().catch(error => { console.error(error); process.exit(1) })
