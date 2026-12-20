@@ -34,7 +34,9 @@ jobs:
             type: 'git',
             url: 'git+https://github.com/kasekruger-png/CheeseComics-Paperback-ia.git'
           };
-          pkg.homepage = 'https://kasekruger-png.github.io/cheesecomics-paperback-ia/';
+          // Keep the generated install page's base URL in the same case as the
+          // working GitHub Pages URL for this repository.
+          pkg.homepage = 'https://kasekruger-png.github.io/CheeseComics-Paperback-ia/';
           fs.writeFileSync(packagePath, JSON.stringify(pkg, null, 2) + '\n');
           NODE
 
