@@ -1,12 +1,12 @@
 // Ported to Paperback 0.8 from Keiyoushi's Mihon extension (Apache-2.0); see NOTICE.
 import {
     BadgeColor, Chapter, ChapterDetails, ChapterProviding, ContentRating,
-    HomePageSectionsProviding, HomeSection, MangaProviding, PagedResults, PartialSourceManga, SearchField,
+    HomePageSectionsProviding, HomeSection, HomeSectionType, MangaProviding, PagedResults, PartialSourceManga, SearchField,
     SearchRequest, SearchResultsProviding, SourceInfo, SourceIntents, SourceManga, TagSection,
 } from '@paperback/types'
 import type { CheerioAPI } from 'cheerio'
 import {
-    BASE_URL, ComicCard, ComicChapter, SEARCH_PATH, STATUS_FILTERS,
+    BASE_URL, ComicCard, ComicChapter, LATEST_PATH, POPULAR_PATH, SEARCH_PATH, STATUS_FILTERS,
     imageUrl, parseDate, sitePath, slugFromHref,
 } from './parser'
 
@@ -20,7 +20,7 @@ export const XoxoComicsInfo: SourceInfo = {
     contentRating: ContentRating.MATURE,
     websiteBaseURL: BASE_URL,
     sourceTags: [{ text: 'Comics', type: BadgeColor.GREY }],
-    intents: SourceIntents.MANGA_CHAPTERS,
+    intents: SourceIntents.MANGA_CHAPTERS | SourceIntents.HOMEPAGE_SECTIONS,
 }
 
 const LIST_SELECTOR = 'div.items div.item'
@@ -181,15 +181,47 @@ export class XoxoComics implements SearchResultsProviding, MangaProviding, Chapt
         return App.createChapterDetails({ id: chapterId, mangaId, pages: uniquePages })
     }
 
-    // Paperback 0.8 may call this method even when homepage sections are not advertised.
-    // Return an empty list so startup succeeds without requesting XOXO's blocked homepage.
-    async getHomePageSections(_sectionCallback: (section: HomeSection) => void): Promise<void> {
-        // No homepage sections: XOXO's homepage endpoint is blocked for this client.
+    async getHomePageSections(sectionCallback: (section: HomeSection) => void): Promise<void> {
+        // Use the site's dedicated popular/latest listing pages instead of its blocked homepage.
+        const sections = [
+            { id: 'popular', title: 'Popular Comics', path: POPULAR_PATH, latest: false },
+            { id: 'latest', title: 'Latest Updates', path: LATEST_PATH, latest: true },
+        ]
+
+        for (const section of sections) {
+            try {
+                const html = await this.fetch(this.absolute(`/${section.path}?page=1`))
+                const items = this.parseCards(html, section.latest).map(card =>
+                    App.createPartialSourceManga({
+                        mangaId: card.id,
+                        title: card.title,
+                        image: card.image ?? `${BASE_URL}/favicon.ico`,
+                    }),
+                )
+                sectionCallback(App.createHomeSection({
+                    id: section.id,
+                    title: section.title,
+                    containsMoreItems: true,
+                    type: HomeSectionType.singleRowNormal,
+                    items,
+                }))
+            } catch {
+                // Keep Discover usable if one of the site's listing endpoints is temporarily unavailable.
+            }
+        }
     }
 
-    async getViewMoreItems(_homepageSectionId: string, _metadata: any): Promise<PagedResults> {
-        // No homepage sections are published, so there are no view-more results.
-        return App.createPagedResults({ results: [], metadata: undefined });
+    async getViewMoreItems(homepageSectionId: string, metadata: any): Promise<PagedResults> {
+        const page = metadata?.page ?? 1
+        const sections: Record<string, { path: string; latest: boolean }> = {
+            popular: { path: POPULAR_PATH, latest: false },
+            latest: { path: LATEST_PATH, latest: true },
+        }
+        const section = sections[homepageSectionId]
+        if (!section) throw new Error(`Unknown XOXO Comics homepage section: ${homepageSectionId}`)
+
+        const html = await this.fetch(this.absolute(`/${section.path}?page=${page}`))
+        return this.pagedResults(this.parseCards(html, section.latest), html, page)
     }
 
     async getSearchTags(): Promise<TagSection[]> {
