@@ -1,7 +1,7 @@
 // Ported to Paperback 0.8 from Keiyoushi's Mihon extension (Apache-2.0); see NOTICE.
 import {
     BadgeColor, Chapter, ChapterDetails, ChapterProviding, ContentRating,
-    MangaProviding, PagedResults, PartialSourceManga, SearchField,
+    HomePageSectionsProviding, HomeSection, MangaProviding, PagedResults, PartialSourceManga, SearchField,
     SearchRequest, SearchResultsProviding, SourceInfo, SourceIntents, SourceManga, TagSection,
 } from '@paperback/types'
 import type { CheerioAPI } from 'cheerio'
@@ -28,7 +28,7 @@ const LATEST_SELECTOR = 'li.row'
 const CHAPTER_SELECTOR = 'div.list-chapter li.row:not(.heading)'
 const PAGE_SELECTOR = 'div.page-chapter > img, li.blocks-gallery-item img'
 
-export class XoxoComics implements SearchResultsProviding, MangaProviding, ChapterProviding {
+export class XoxoComics implements SearchResultsProviding, MangaProviding, ChapterProviding, HomePageSectionsProviding {
     constructor(private cheerio: CheerioAPI) {}
 
     readonly requestManager = App.createRequestManager({ requestsPerSecond: 2, requestTimeout: 30000 })
@@ -179,6 +179,12 @@ export class XoxoComics implements SearchResultsProviding, MangaProviding, Chapt
         const uniquePages = [...new Set(pages)]
         if (!uniquePages.length) throw new Error('No readable pages were found for this issue')
         return App.createChapterDetails({ id: chapterId, mangaId, pages: uniquePages })
+    }
+
+    // Paperback 0.8 may call this method even when homepage sections are not advertised.
+    // Return an empty list so startup succeeds without requesting XOXO's blocked homepage.
+    async getHomePageSections(): Promise<HomeSection[]> {
+        return []
     }
 
     async getSearchTags(): Promise<TagSection[]> {
