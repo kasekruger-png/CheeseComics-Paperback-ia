@@ -34,13 +34,13 @@ jobs:
             type: 'git',
             url: 'git+https://github.com/kasekruger-png/CheeseComics-Paperback-ia.git'
           };
-          pkg.homepage = 'https://kasekruger-png.github.io/CheeseComics-Paperback-ia/';
+          pkg.homepage = 'https://kasekruger-png.github.io/cheesecomics-paperback-ia/';
           fs.writeFileSync(packagePath, JSON.stringify(pkg, null, 2) + '\n');
           NODE
 
           # Replace any references left behind by the old GitHub repository name.
           find paperback-internet-archive -type f \( -name '*.md' -o -name '*.json' \) -exec sed -i \
-            -e 's#https://kasekruger-png.github.io/paperback-ia#https://kasekruger-png.github.io/CheeseComics-Paperback-ia#g' \
+            -e 's#https://kasekruger-png.github.io/paperback-ia#https://kasekruger-png.github.io/cheesecomics-paperback-ia#g' \
             -e 's#https://github.com/kasekruger-png/paperback-ia#https://github.com/kasekruger-png/CheeseComics-Paperback-ia#g' {} +
 
           mkdir -p paperback-internet-archive/src/XoxoComics
