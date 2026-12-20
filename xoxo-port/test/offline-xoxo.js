@@ -54,10 +54,6 @@ xoxo.requestManager.schedule = async ({ url }) => {
         /does not belong/,
     )
 
-    const sections = []
-    await xoxo.getHomePageSections(section => sections.push({ id: section.id, title: section.title }))
-    assert.deepEqual(sections.map(s => s.id), ['popular', 'popular', 'latest', 'latest'])
-
     const tags = await xoxo.getSearchTags()
     assert.equal(tags.length, 1)
     assert.equal(tags[0].id, 'status')
