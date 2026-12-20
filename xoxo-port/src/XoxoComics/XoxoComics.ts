@@ -1,278 +1,212 @@
 // Ported to Paperback 0.8 from Keiyoushi's Mihon extension (Apache-2.0); see NOTICE.
 import {
-    BadgeColor, Chapter, ChapterDetails, ChapterProviding, ContentRating,
-    HomePageSectionsProviding, HomeSection, HomeSectionType, MangaProviding, PagedResults, PartialSourceManga, SearchField,
-    SearchRequest, SearchResultsProviding, SourceInfo, SourceIntents, SourceManga, TagSection,
+    BadgeColor, Chapter, ChapterDetails, ChapterProviding, CloudflareBypassRequestProviding, ContentRating,
+    HomePageSectionsProviding, HomeSection, HomeSectionType, MangaProviding, PagedResults, PartialSourceManga,
+    Request, SearchField, SearchRequest, SearchResultsProviding, SourceInfo, SourceIntents, SourceManga, TagSection,
 } from '@paperback/types'
 import type { CheerioAPI } from 'cheerio'
 import {
     BASE_URL, ComicCard, ComicChapter, LATEST_PATH, POPULAR_PATH, SEARCH_PATH, STATUS_FILTERS,
-    imageUrl, parseDate, sitePath, slugFromHref,
+    absoluteUrl, chapterNumber, imageUrl, parseDate, sitePath,
 } from './parser'
 
 export const XoxoComicsInfo: SourceInfo = {
-    version: '1.0.2',
+    version: '2.0.0',
     name: 'XOXO Comics',
     icon: 'icon.png',
     author: 'Cheese10',
-    description: 'Comic listings, series details, issues and pages from xoxocomic.com',
-    // The site hosts a broad range of comics, including titles identified by the site as intended for mature readers.
+    description: 'Comics from xoxocomic.com. If it shows errors, open the source and complete the Cloudflare check.',
     contentRating: ContentRating.MATURE,
     websiteBaseURL: BASE_URL,
     sourceTags: [{ text: 'Comics', type: BadgeColor.GREY }],
-    intents: SourceIntents.MANGA_CHAPTERS | SourceIntents.HOMEPAGE_SECTIONS,
+    // The site sits behind Cloudflare, which is what the original Mihon extension handles automatically.
+    intents: SourceIntents.MANGA_CHAPTERS | SourceIntents.HOMEPAGE_SECTIONS | SourceIntents.CLOUDFLARE_BYPASS_REQUIRED,
 }
 
-const LIST_SELECTOR = 'div.items div.item'
-const LATEST_SELECTOR = 'li.row'
-const CHAPTER_SELECTOR = 'div.list-chapter li.row:not(.heading)'
-const PAGE_SELECTOR = 'div.page-chapter > img, li.blocks-gallery-item img'
+const CARD = 'div.items div.item'
+const LATEST_CARD = 'li.row'
+const CHAPTER_ROW = 'div.list-chapter li.row:not(.heading)'
+const PAGE_IMG = 'div.page-chapter > img, li.blocks-gallery-item img'
+const lazy = (el: { attr: (n: string) => string | undefined }): string | undefined =>
+    imageUrl(el.attr('data-original') || el.attr('data-src') || el.attr('src'))
 
-export class XoxoComics implements SearchResultsProviding, MangaProviding, ChapterProviding, HomePageSectionsProviding {
+export class XoxoComics implements SearchResultsProviding, MangaProviding, ChapterProviding,
+    HomePageSectionsProviding, CloudflareBypassRequestProviding {
     constructor(private cheerio: CheerioAPI) {}
 
-    readonly requestManager = App.createRequestManager({ requestsPerSecond: 2, requestTimeout: 30000 })
+    readonly requestManager = App.createRequestManager({
+        requestsPerSecond: 2,
+        requestTimeout: 30000,
+        interceptor: {
+            // Only a Referer: the app's own User-Agent must stay untouched so Cloudflare's cookie keeps matching.
+            interceptRequest: async (request: Request) => {
+                request.headers = { ...(request.headers ?? {}), Referer: `${BASE_URL}/` }
+                return request
+            },
+            interceptResponse: async response => response,
+        },
+    })
+
+    async getCloudflareBypassRequestAsync(): Promise<Request> {
+        return App.createRequest({ url: `${BASE_URL}/`, method: 'GET' })
+    }
 
     private async fetch(url: string): Promise<string> {
-        const response = await this.requestManager.schedule(App.createRequest({
-            url,
-            method: 'GET',
-            headers: {
-                // Match the normal document-request context used by the Mihon source.
-                // This is standard request metadata, not a Cloudflare challenge bypass.
-                Referer: `${BASE_URL}/`,
-                Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                'Accept-Language': 'en-US,en;q=0.9',
-            },
-        }), 1)
-        if (response.status === 403 || response.status === 401) {
-            throw new Error('XOXO Comics denied access to this page')
+        const response = await this.requestManager.schedule(App.createRequest({ url, method: 'GET' }), 1)
+        if (response.status === 403 || response.status === 503) {
+            throw new Error('XOXO Comics is asking for a Cloudflare check. Open this source in Paperback and complete it.')
         }
-        if (response.status !== 200) {
-            throw new Error(`XOXO Comics returned HTTP ${response.status}`)
-        }
+        if (response.status !== 200) throw new Error(`XOXO Comics returned HTTP ${response.status}`)
         return response.data ?? ''
     }
 
-    private absolute(path: string): string {
-        if (/^https?:\/\//i.test(path)) return path
-        return `${BASE_URL}${path.startsWith('/') ? '' : '/'}${path}`
-    }
-
-    private parseCards(html: string, latest = false): ComicCard[] {
+    private cards(html: string, latest = false): ComicCard[] {
         const $ = this.cheerio.load(html)
-        const cards: ComicCard[] = []
-        $(latest ? LATEST_SELECTOR : LIST_SELECTOR).each((_, element) => {
-            const card = $(element)
+        const out: ComicCard[] = []
+        $(latest ? LATEST_CARD : CARD).each((_, el) => {
+            const card = $(el)
             const link = card.find('h3 a').first()
             const title = link.text().trim()
             const href = link.attr('href')
             if (!title || !href) return
-
-            const image = card.find(latest ? 'img' : 'div.image a img').first()
-            const cover = imageUrl(
-                image.attr('data-original') || image.attr('data-src') || image.attr('src') || undefined,
-            )
-            cards.push({ id: sitePath(href), title, image: cover })
+            out.push({ id: sitePath(href), title, image: lazy(card.find(latest ? 'img' : 'div.image a img').first()) })
         })
-        return cards
+        return out
     }
 
-    private pagedResults(cards: ComicCard[], html: string, page: number): PagedResults {
-        const results: PartialSourceManga[] = cards.map(card => App.createPartialSourceManga({
-            mangaId: card.id,
-            title: card.title,
-            image: card.image ?? `${BASE_URL}/favicon.ico`,
-        }))
-        const $ = this.cheerio.load(html)
-        const hasNext = $('a.next-page, a[rel="next"]').length > 0
-        return App.createPagedResults({ results, metadata: hasNext ? { page: page + 1 } : undefined })
+    private paged(cards: ComicCard[], html: string, page: number): PagedResults {
+        const hasNext = this.cheerio.load(html)('a.next-page, a[rel="next"]').length > 0
+        return App.createPagedResults({
+            results: cards.map(c => App.createPartialSourceManga({ mangaId: c.id, title: c.title, image: c.image ?? '' })),
+            metadata: hasNext ? { page: page + 1 } : undefined,
+        })
     }
 
-    getMangaShareUrl(mangaId: string): string {
-        return this.absolute(sitePath(mangaId))
-    }
+    getMangaShareUrl(mangaId: string): string { return absoluteUrl(mangaId) }
 
     async getMangaDetails(mangaId: string): Promise<SourceManga> {
-        const path = sitePath(mangaId)
-        const $ = this.cheerio.load(await this.fetch(this.absolute(path)))
-        const title = $('h1.title-detail').first().text().trim() || $('h1').first().text().trim() || 'Untitled Comic'
+        const $ = this.cheerio.load(await this.fetch(absoluteUrl(mangaId)))
         const info = $('article#item-detail').first()
-        const textFor = (selector: string): string => info.find(selector).first().text().trim()
-        const author = textFor('li.author p.col-xs-8')
-        const status = textFor('li.status p.col-xs-8') || 'Unknown'
-        const genres = info.find('li.kind p.col-xs-8 a').toArray()
-            .map(element => $(element).text().trim()).filter(Boolean)
-        const coverElement = info.find('div.col-image img').first()
-        const cover = imageUrl(coverElement.attr('data-original') || coverElement.attr('data-src') || coverElement.attr('src') || undefined)
-        const alternate = $('h2.other-name').first().text().trim()
+        const field = (sel: string): string => info.find(sel).first().text().trim()
+        const title = $('h1.title-detail').first().text().trim() || 'Untitled Comic'
+        const author = field('li.author p.col-xs-8')
+        const status = field('li.status p.col-xs-8') || 'Unknown'
+        const genres = info.find('li.kind p.col-xs-8 a').toArray().map(e => $(e).text().trim()).filter(Boolean)
+        const alt = $('h2.other-name').first().text().trim()
         const summary = info.find('div.detail-content div.shortened').first().text().trim()
-            || info.find('div.detail-content p').map((_, element) => $(element).text().trim()).get().filter(Boolean).join('\n\n')
-        const released = textFor('li.release p.col-xs-8')
-        const description = [
-            alternate ? `Alternate name: ${alternate}` : '',
-            author ? `Author: ${author}` : '',
-            released ? `Released: ${released}` : '',
-            status ? `Status: ${status}` : '',
-            summary,
-        ].filter(Boolean).join('\n\n')
-
-        const tags: TagSection[] = genres.length ? [App.createTagSection({
-            id: 'genres',
-            label: 'Genres',
-            tags: genres.map((label, index) => App.createTag({ id: `genre-detail.${index}`, label })),
-        })] : []
-
+            || info.find('div.detail-content p').toArray().map(e => $(e).text().trim()).filter(Boolean).join('\n\n')
         return App.createSourceManga({
-            id: path,
+            id: mangaId,
             mangaInfo: App.createMangaInfo({
-                titles: [title],
-                image: cover ?? `${BASE_URL}/favicon.ico`,
-                author,
-                artist: author,
-                desc: description,
-                status,
-                tags,
+                titles: [title, ...(alt ? [alt] : [])],
+                image: lazy(info.find('div.col-image img').first()) ?? '',
+                author, artist: author, status, desc: summary,
+                tags: genres.length ? [App.createTagSection({
+                    id: 'genres', label: 'Genres',
+                    tags: genres.map(label => App.createTag({ id: `genre-detail.${label}`, label })),
+                })] : [],
             }),
         })
     }
 
-    private async parseChapterPages(mangaPath: string): Promise<ComicChapter[]> {
-        const chapters: ComicChapter[] = []
-        let url = this.absolute(mangaPath)
-        const visited = new Set<string>()
-        while (url && !visited.has(url)) {
-            visited.add(url)
-            const html = await this.fetch(url)
-            const $ = this.cheerio.load(html)
-            $(CHAPTER_SELECTOR).each((_, element) => {
-                const row = $(element)
+    async getChapters(mangaId: string): Promise<Chapter[]> {
+        const found: ComicChapter[] = []
+        const seen = new Set<string>()
+        let url: string | undefined = absoluteUrl(mangaId)
+        while (url && !seen.has(url)) {
+            seen.add(url)
+            const $ = this.cheerio.load(await this.fetch(url))
+            $(CHAPTER_ROW).each((_, el) => {
+                const row = $(el)
                 const link = row.find('a').first()
                 const name = link.text().trim()
                 const href = link.attr('href')
                 if (!name || !href) return
-                const date = parseDate(row.find('div.col-xs-3').text())
                 const id = sitePath(href)
-                if (!chapters.some(chapter => chapter.id === id)) chapters.push({ id, name, time: date })
+                if (!found.some(c => c.id === id)) found.push({ id, name, time: parseDate(row.find('div.col-xs-3').text()) })
             })
             const next = $('ul.pagination a[rel="next"]').first().attr('href')
-            url = next ? this.absolute(sitePath(next)) : ''
+            url = next ? absoluteUrl(next) : undefined
         }
-        return chapters
-    }
-
-    async getChapters(mangaId: string): Promise<Chapter[]> {
-        const chapters = await this.parseChapterPages(sitePath(mangaId))
-        return chapters.map((chapter, index) => App.createChapter({
-            id: chapter.id,
-            name: chapter.name,
-            chapNum: index + 1,
-            sortingIndex: index,
-            time: chapter.time,
+        // The site lists newest first; Paperback wants higher sortingIndex = newer.
+        return found.map((c, i) => App.createChapter({
+            id: c.id, name: c.name,
+            chapNum: chapterNumber(c.name) ?? found.length - i,
+            sortingIndex: found.length - i,
+            time: c.time,
         }))
     }
 
     async getChapterDetails(mangaId: string, chapterId: string): Promise<ChapterDetails> {
-        const mangaPath = sitePath(mangaId)
-        const path = sitePath(chapterId)
-        const mangaBase = mangaPath.endsWith('/') ? mangaPath.slice(0, -1) : mangaPath
-        const chapterBase = path.endsWith('/') ? path.slice(0, -1) : path
-        if (!chapterBase.startsWith(`${mangaBase}/`)) {
-            throw new Error('This issue does not belong to the selected comic')
-        }
-        const html = await this.fetch(this.absolute(`${chapterBase}/all`))
+        const base = sitePath(chapterId).replace(/\/$/, '')
+        const html = await this.fetch(absoluteUrl(`${base}/all`))
         const $ = this.cheerio.load(html)
-        const pages = $(PAGE_SELECTOR).toArray().map(element => {
-            const image = $(element)
-            return imageUrl(image.attr('data-original') || image.attr('data-src') || image.attr('src') || undefined)
-        }).filter((value): value is string => Boolean(value))
-        const uniquePages = [...new Set(pages)]
-        if (!uniquePages.length) throw new Error('No readable pages were found for this issue')
-        return App.createChapterDetails({ id: chapterId, mangaId, pages: uniquePages })
+        const pages = [...new Set($(PAGE_IMG).toArray().map(e => lazy($(e))).filter((u): u is string => !!u))]
+        if (!pages.length) throw new Error('No readable pages were found for this issue')
+        return App.createChapterDetails({ id: chapterId, mangaId, pages })
     }
 
-    async getHomePageSections(sectionCallback: (section: HomeSection) => void): Promise<void> {
-        // Use the site's dedicated popular/latest listing pages instead of its blocked homepage.
-        const sections = [
-            { id: 'popular', title: 'Popular Comics', path: POPULAR_PATH, latest: false },
-            { id: 'latest', title: 'Latest Updates', path: LATEST_PATH, latest: true },
-        ]
+    private static readonly SECTIONS: Record<string, { title: string; path: string; latest: boolean }> = {
+        popular: { title: 'Popular Comics', path: POPULAR_PATH, latest: false },
+        latest: { title: 'Latest Updates', path: LATEST_PATH, latest: true },
+    }
 
-        for (const section of sections) {
-            try {
-                const html = await this.fetch(this.absolute(`/${section.path}?page=1`))
-                const items = this.parseCards(html, section.latest).map(card =>
-                    App.createPartialSourceManga({
-                        mangaId: card.id,
-                        title: card.title,
-                        image: card.image ?? `${BASE_URL}/favicon.ico`,
-                    }),
-                )
-                sectionCallback(App.createHomeSection({
-                    id: section.id,
-                    title: section.title,
-                    containsMoreItems: true,
-                    type: HomeSectionType.singleRowNormal,
-                    items,
-                }))
-            } catch {
-                // Keep Discover usable if one of the site's listing endpoints is temporarily unavailable.
-            }
+    async getHomePageSections(callback: (section: HomeSection) => void): Promise<void> {
+        for (const [id, s] of Object.entries(XoxoComics.SECTIONS)) {
+            callback(App.createHomeSection({ id, title: s.title, containsMoreItems: true, type: HomeSectionType.singleRowNormal, items: [] }))
         }
+        await Promise.all(Object.entries(XoxoComics.SECTIONS).map(async ([id, s]) => {
+            const html = await this.fetch(`${BASE_URL}${s.path}?page=1`)
+            const items: PartialSourceManga[] = this.cards(html, s.latest).map(c =>
+                App.createPartialSourceManga({ mangaId: c.id, title: c.title, image: c.image ?? '' }))
+            callback(App.createHomeSection({ id, title: s.title, containsMoreItems: true, type: HomeSectionType.singleRowNormal, items }))
+        }))
     }
 
-    async getViewMoreItems(homepageSectionId: string, metadata: any): Promise<PagedResults> {
+    async getViewMoreItems(sectionId: string, metadata: { page?: number } | undefined): Promise<PagedResults> {
+        const s = XoxoComics.SECTIONS[sectionId]
+        if (!s) throw new Error(`Unknown XOXO Comics section: ${sectionId}`)
         const page = metadata?.page ?? 1
-        const sections: Record<string, { path: string; latest: boolean }> = {
-            popular: { path: POPULAR_PATH, latest: false },
-            latest: { path: LATEST_PATH, latest: true },
-        }
-        const section = sections[homepageSectionId]
-        if (!section) throw new Error(`Unknown XOXO Comics homepage section: ${homepageSectionId}`)
-
-        const html = await this.fetch(this.absolute(`/${section.path}?page=${page}`))
-        return this.pagedResults(this.parseCards(html, section.latest), html, page)
+        const html = await this.fetch(`${BASE_URL}${s.path}?page=${page}`)
+        return this.paged(this.cards(html, s.latest), html, page)
     }
 
     async getSearchTags(): Promise<TagSection[]> {
-        // The site's /comic-list filter page can deny automated requests (HTTP 403).
-        // Keep the source usable without making repository startup depend on that page.
-        return [
-            App.createTagSection({
-                id: 'status',
-                label: 'Status',
-                tags: STATUS_FILTERS.map(([label, value]) => App.createTag({ id: `status.${value}`, label })),
-            }),
-        ]
+        const sections: TagSection[] = [App.createTagSection({
+            id: 'status', label: 'Status',
+            tags: STATUS_FILTERS.map(([label, value]) => App.createTag({ id: `status.${value}`, label })),
+        })]
+        try {
+            const $ = this.cheerio.load(await this.fetch(`${BASE_URL}/comic-list`))
+            const genres = $('.genres h2:contains(Genres) + ul.nav li a').toArray().flatMap(e => {
+                const href = $(e).attr('href'); const label = $(e).text().trim()
+                const slug = href ? sitePath(href).split('?')[0]!.replace(/\/$/, '').split('/').pop() : ''
+                return slug && label ? [App.createTag({ id: `genre.${slug}`, label })] : []
+            })
+            if (genres.length) sections.unshift(App.createTagSection({ id: 'genre', label: 'Genre', tags: genres }))
+        } catch { /* filters are optional; keep the source usable without them */ }
+        return sections
     }
 
     async getSearchFields(): Promise<SearchField[]> {
         return [App.createSearchField({ id: 'title', name: 'Title', placeholder: 'Search comics' })]
     }
 
-    private async searchPage(request: SearchRequest, page: number): Promise<PagedResults> {
+    async getSearchResults(request: SearchRequest, metadata: { page?: number } | undefined): Promise<PagedResults> {
+        const page = metadata?.page ?? 1
         const query = (request.title ?? '').trim()
         const tags = request.includedTags ?? []
         let url: string
-
-        // The original Mihon source notes that keyword search and Genre/Status filters do not combine.
-        if (query || tags.length === 0) {
-            url = `${this.absolute(SEARCH_PATH)}?keyword=${encodeURIComponent(query)}&page=${page}`
+        // Like the Mihon source: keyword search can't be combined with the genre/status filters.
+        if (query || !tags.length) {
+            url = `${BASE_URL}${SEARCH_PATH}?keyword=${encodeURIComponent(query)}&page=${page}`
         } else {
-            const genre = tags.find(tag => tag.id.startsWith('genre.'))?.id.slice('genre.'.length)
-            const status = tags.find(tag => tag.id.startsWith('status.'))?.id.slice('status.'.length)
-            const filterPath = genre ? `/${encodeURIComponent(genre)}` : '/'
-            const params = [status && status !== 'all' ? `status=${encodeURIComponent(status)}` : '', `page=${page}`, 'sort=0'].filter(Boolean).join('&')
-            url = `${this.absolute(filterPath)}?${params}`
+            const genre = tags.find(t => t.id.startsWith('genre.'))?.id.slice(6)
+            const status = tags.find(t => t.id.startsWith('status.'))?.id.slice(7)
+            const q = [status && status !== 'all' ? `status=${status}` : '', `page=${page}`, 'sort=0'].filter(Boolean).join('&')
+            url = `${BASE_URL}/${genre ? encodeURIComponent(genre) : ''}?${q}`
         }
-
         const html = await this.fetch(url)
-        return this.pagedResults(this.parseCards(html), html, page)
+        return this.paged(this.cards(html), html, page)
     }
-
-    async getSearchResults(request: SearchRequest, metadata: any): Promise<PagedResults> {
-        return this.searchPage(request, metadata?.page ?? 1)
-    }
-
-
 }
