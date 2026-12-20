@@ -11,7 +11,7 @@ import {
 } from './parser'
 
 export const XoxoComicsInfo: SourceInfo = {
-    version: '1.0.1',
+    version: '1.0.2',
     name: 'XOXO Comics',
     icon: 'icon.png',
     author: 'Cheese10',
@@ -34,7 +34,17 @@ export class XoxoComics implements SearchResultsProviding, MangaProviding, Chapt
     readonly requestManager = App.createRequestManager({ requestsPerSecond: 2, requestTimeout: 30000 })
 
     private async fetch(url: string): Promise<string> {
-        const response = await this.requestManager.schedule(App.createRequest({ url, method: 'GET' }), 1)
+        const response = await this.requestManager.schedule(App.createRequest({
+            url,
+            method: 'GET',
+            headers: {
+                // Match the normal document-request context used by the Mihon source.
+                // This is standard request metadata, not a Cloudflare challenge bypass.
+                Referer: `${BASE_URL}/`,
+                Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.9',
+            },
+        }), 1)
         if (response.status === 403 || response.status === 401) {
             throw new Error('XOXO Comics denied access to this page')
         }
