@@ -21,7 +21,15 @@ jobs:
 
       - name: Unzip and add XOXO Comics and BatCave
         run: |
-          unzip -q -o *.zip
+          # Extract each archive explicitly. Passing *.zip to unzip makes later
+          # filenames look like member patterns rather than separate archives.
+          for bundle in paperback-internet-archive.zip xoxo-port-v2.zip batcave-port.zip; do
+            if [ -f "$bundle" ]; then
+              echo "Checking $bundle"
+              unzip -tq "$bundle"
+              unzip -q -o "$bundle"
+            fi
+          done
 
           # Update the Paperback 0.8 repository metadata before bundling.
           node <<'NODE'
@@ -65,6 +73,10 @@ jobs:
 
       - name: XOXO Comics offline tests
         run: node test/offline-xoxo.js
+        working-directory: paperback-internet-archive
+
+      - name: BatCave offline tests
+        run: node test/offline-batcave.js
         working-directory: paperback-internet-archive
 
       - name: Test against archive.org
