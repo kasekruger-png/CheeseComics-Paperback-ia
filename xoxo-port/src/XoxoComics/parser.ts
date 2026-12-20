@@ -1,70 +1,52 @@
-// Site parsing helpers for XOXO Comics. Paperback-specific APIs live in XoxoComics.ts.
+// Pure helpers for XOXO Comics. Paperback-specific APIs live in XoxoComics.ts.
 export const BASE_URL = 'https://xoxocomic.com'
-export const POPULAR_PATH = 'hot-comic'
-export const LATEST_PATH = 'comic-update'
-export const SEARCH_PATH = 'search-comic'
+export const SEARCH_PATH = '/search-comic'
+export const POPULAR_PATH = '/hot-comic'
+export const LATEST_PATH = '/comic-update'
 
-export const STATUS_FILTERS: [string, string][] = [
+export const STATUS_FILTERS: [label: string, value: string][] = [
     ['All', 'all'],
     ['Ongoing', '1'],
     ['Completed', '2'],
 ]
 
-export interface ComicCard {
-    id: string
-    title: string
-    image?: string
-}
+export interface ComicCard { id: string; title: string; image?: string }
+export interface ComicChapter { id: string; name: string; time?: Date }
 
-export interface ComicChapter {
-    id: string
-    name: string
-    time?: Date
-}
-
-function normalizeSiteURL(value: string): string {
-    const trimmed = value.trim()
-    if (!trimmed || /^(javascript|data):/i.test(trimmed)) {
-        throw new Error('XOXO Comics returned an invalid link')
-    }
-    if (trimmed.startsWith('//')) return `https:${trimmed}`
-    if (/^https?:\/\//i.test(trimmed)) return trimmed
-    return `${BASE_URL}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`
-}
-
+/** Turns any site link into a root-relative path ("/comic/a?y=1"). Accepts xoxocomic.com and www. */
 export function sitePath(value: string): string {
-    const normalized = normalizeSiteURL(value)
-    const match = /^https?:\/\/([^/?#]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(normalized)
-    if (!match || match[1].toLowerCase() !== 'xoxocomic.com') {
-        throw new Error('XOXO Comics returned a link outside its website')
-    }
-    return `${match[2] || '/'}${match[3] || ''}${match[4] || ''}`
+    const v = value.trim()
+    if (!v || /^(javascript|data):/i.test(v)) throw new Error('XOXO Comics returned an invalid link')
+    if (v.startsWith('/') && !v.startsWith('//')) return v
+    const m = /^(?:https?:)?\/\/([^/?#]+)([^#]*)/i.exec(v)
+    if (!m) return `/${v}`
+    const host = m[1]!.toLowerCase().replace(/^www\./, '')
+    if (host !== 'xoxocomic.com') throw new Error('XOXO Comics returned a link outside its website')
+    return m[2] || '/'
+}
+
+export function absoluteUrl(path: string): string {
+    return /^https?:\/\//i.test(path) ? path : `${BASE_URL}${sitePath(path)}`
 }
 
 export function imageUrl(value: string | undefined): string | undefined {
-    if (!value) return undefined
-    const trimmed = value.trim()
-    if (!trimmed || /^(data|javascript):/i.test(trimmed)) return undefined
-    const normalized = normalizeSiteURL(trimmed)
-    if (!/^https?:\/\//i.test(normalized)) return undefined
-    return normalized
+    const v = value?.trim()
+    if (!v || /^(data|javascript):/i.test(v)) return undefined
+    if (v.startsWith('//')) return `https:${v}`
+    if (/^https?:\/\//i.test(v)) return v
+    return `${BASE_URL}${v.startsWith('/') ? '' : '/'}${v}`
 }
 
+/** MM/dd/yyyy, as used by the site's chapter list. */
 export function parseDate(value: string): Date | undefined {
-    const text = value.trim()
-    if (!text) return undefined
-    const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text)
-    if (match) {
-        const date = new Date(Number(match[3]), Number(match[1]) - 1, Number(match[2]))
-        return Number.isNaN(date.getTime()) ? undefined : date
-    }
-    const date = new Date(text)
-    return Number.isNaN(date.getTime()) ? undefined : date
+    const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value.trim())
+    if (!m) return undefined
+    const d = new Date(Date.UTC(Number(m[3]), Number(m[1]) - 1, Number(m[2])))
+    return Number.isNaN(d.getTime()) ? undefined : d
 }
 
-export function slugFromHref(href: string): string {
-    const path = sitePath(href).split('?')[0] ?? ''
-    const normalized = path.endsWith('/') ? path.slice(0, -1) : path
-    const parts = normalized.split('/')
-    return decodeURIComponent(parts[parts.length - 1] ?? '')
+/** Pulls "12" or "12.5" out of names like "Batman Issue #12.5"; undefined if none. */
+export function chapterNumber(name: string): number | undefined {
+    const m = /(?:#|issue|chapter|ch\.?)\s*(\d+(?:\.\d+)?)/i.exec(name) ?? /(\d+(?:\.\d+)?)\s*$/.exec(name)
+    return m ? Number(m[1]) : undefined
 }
