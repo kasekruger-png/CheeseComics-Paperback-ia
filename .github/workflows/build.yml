@@ -34,8 +34,6 @@ jobs:
             type: 'git',
             url: 'git+https://github.com/kasekruger-png/CheeseComics-Paperback-ia.git'
           };
-          // Keep the generated install page's base URL in the same case as the
-          // working GitHub Pages URL for this repository.
           pkg.homepage = 'https://kasekruger-png.github.io/CheeseComics-Paperback-ia/';
           fs.writeFileSync(packagePath, JSON.stringify(pkg, null, 2) + '\n');
           NODE
@@ -71,7 +69,7 @@ jobs:
         working-directory: paperback-internet-archive
 
       - name: Bundle
-        run: npm run bundle
+        run: GITHUB_REPOSITORY='kasekruger-png/CheeseComics-Paperback-ia' npm run bundle
         working-directory: paperback-internet-archive
 
       - name: Upload Pages Artifact
