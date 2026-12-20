@@ -16,3 +16,7 @@ https://kasekruger-png.github.io/CheeseComics-Paperback-ia/
 - XOXO Comics
 
 Both extensions are built for Paperback 0.8.
+
+## Build and deployment
+
+Every push to `main` runs the type checks and offline tests, bundles the extensions, and publishes the generated repository to GitHub Pages.
