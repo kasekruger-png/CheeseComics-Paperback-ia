@@ -37,7 +37,6 @@ export class XoxoComics implements SearchResultsProviding, MangaProviding, Chapt
     constructor(private cheerio: CheerioAPI) {}
 
     readonly requestManager = App.createRequestManager({ requestsPerSecond: 2, requestTimeout: 30000 })
-    private filterCache: { at: number; genres: [string, string][] } | undefined
 
     private async fetch(url: string): Promise<string> {
         const response = await this.requestManager.schedule(App.createRequest({ url, method: 'GET' }), 1)
@@ -187,35 +186,14 @@ export class XoxoComics implements SearchResultsProviding, MangaProviding, Chapt
         return App.createChapterDetails({ id: chapterId, mangaId, pages: uniquePages })
     }
 
-    private async fetchGenres(): Promise<[string, string][]> {
-        if (this.filterCache && Date.now() - this.filterCache.at < 30 * 60 * 1000) return this.filterCache.genres
-        const html = await this.fetch(this.absolute('/comic-list'))
-        const $ = this.cheerio.load(html)
-        const genres: [string, string][] = []
-        $('.genres h2:contains("Genres") + ul.nav li a').each((_, element) => {
-            const link = $(element)
-            const href = link.attr('href')
-            const label = link.text().trim()
-            if (!href || !label) return
-            const slug = slugFromHref(href)
-            if (slug && !genres.some(([existing]) => existing === slug)) genres.push([slug, label])
-        })
-        this.filterCache = { at: Date.now(), genres }
-        return genres
-    }
-
     async getSearchTags(): Promise<TagSection[]> {
-        const genres = await this.fetchGenres()
+        // The site's /comic-list filter page can deny automated requests (HTTP 403).
+        // Keep the source usable without making repository startup depend on that page.
         return [
             App.createTagSection({
                 id: 'status',
                 label: 'Status',
                 tags: STATUS_FILTERS.map(([label, value]) => App.createTag({ id: `status.${value}`, label })),
-            }),
-            App.createTagSection({
-                id: 'genre',
-                label: 'Genre',
-                tags: genres.map(([slug, label]) => App.createTag({ id: `genre.${slug}`, label })),
             }),
         ]
     }
