@@ -183,8 +183,8 @@ export class XoxoComics implements SearchResultsProviding, MangaProviding, Chapt
 
     // Paperback 0.8 may call this method even when homepage sections are not advertised.
     // Return an empty list so startup succeeds without requesting XOXO's blocked homepage.
-    async getHomePageSections(): Promise<HomeSection[]> {
-        return []
+    async getHomePageSections(_sectionCallback: (section: HomeSection) => void): Promise<void> {
+        // No homepage sections: XOXO's homepage endpoint is blocked for this client.
     }
 
     async getSearchTags(): Promise<TagSection[]> {
