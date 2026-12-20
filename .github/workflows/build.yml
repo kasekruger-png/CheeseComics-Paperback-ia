@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Unzip and add XOXO Comics
+      - name: Unzip and add XOXO Comics and BatCave
         run: |
           unzip -q -o *.zip
 
@@ -29,7 +29,7 @@ jobs:
           const packagePath = 'paperback-internet-archive/package.json';
           const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf8'));
           pkg.repositoryName = "Cheese's Comics Extensions";
-          pkg.description = 'Paperback 0.8 extensions: Internet Archive and XOXO Comics.';
+          pkg.description = 'Paperback 0.8 extensions: Internet Archive, XOXO Comics and BatCave.';
           pkg.repository = {
             type: 'git',
             url: 'git+https://github.com/kasekruger-png/CheeseComics-Paperback-ia.git'
@@ -47,6 +47,9 @@ jobs:
           cp -R xoxo-port/src/XoxoComics/. paperback-internet-archive/src/XoxoComics/
           sed -i "s/author: 'port of the Keiyoushi extension'/author: 'Cheese10'/" paperback-internet-archive/src/InternetArchive/InternetArchive.ts
           cp xoxo-port/test/offline-xoxo.js paperback-internet-archive/test/offline-xoxo.js
+          mkdir -p paperback-internet-archive/src/BatCave
+          cp -R batcave-port/src/BatCave/. paperback-internet-archive/src/BatCave/
+          cp batcave-port/test/offline-batcave.js paperback-internet-archive/test/offline-batcave.js
 
       - name: Install
         run: npm ci
