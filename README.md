@@ -6,9 +6,9 @@ A collection of Paperback 0.8 extensions maintained by Cheese10.
 
 **Repository Base URL:**
 
-https://kasekruger-png.github.io/CheeseComics-Paperback-ia/
+https://kasekruger-png.github.io/cheesecomics-paperback-ia/
 
-[Add Cheese's Comics Extensions to Paperback](https://kasekruger-png.github.io/CheeseComics-Paperback-ia/)
+[Add Cheese's Comics Extensions to Paperback](https://kasekruger-png.github.io/cheesecomics-paperback-ia/)
 
 ## Available Sources
 
