@@ -1,0 +1,11 @@
+GlobalComix Paperback source
+============================
+
+Ported from the Keiyoushi extensions-source Mihon extension:
+  Path:     src/all/globalcomix
+  Upstream: keiyoushi/extensions-source @ fe4ae58a1b0ae5b145a82a02b09dc28b138b6adb
+  License:  Apache-2.0
+
+This port is not affiliated with GlobalComix, Keiyoushi, Mihon, or Paperback.
+It accesses only the same public API endpoints the reference extension uses.
+Author of the Paperback port: Cheese10.

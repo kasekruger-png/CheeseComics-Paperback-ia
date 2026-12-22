@@ -14,8 +14,14 @@ https://kasekruger-png.github.io/CheeseComics-Paperback-ia/
 
 - Internet Archive
 - XOXO Comics
+- BatCave
+- ReadComicOnline
+- ZipComic
+- ReadAllComics
+- Digital Comic Museum
+- GlobalComix
 
-Both extensions are built for Paperback 0.8.
+All extensions are built for Paperback 0.8.
 
 ## Build and deployment
 
