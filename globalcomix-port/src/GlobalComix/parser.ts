@@ -11,14 +11,23 @@ export const LANG = 'en'
 const SEARCH_URL = `${API_URL}/comics`
 
 /** Mirrors the Mihon extension: sort can be "recent" (latest) or "relevance" (search). */
+function queryString(pairs: Array<[string, string]>): string {
+    // URLSearchParams is not available in Paperback's JavaScriptCore runtime.
+    return pairs.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
+}
+
 export function searchUrl(page: number, sort?: string, query?: string): string {
-    const params = new URLSearchParams()
     // The reference repeats this param per language: lang_id[]=en
-    params.append('lang_id[]', LANG)
-    params.append('p', String(page))
-    if (sort) params.append('sort', sort)
-    if (query) params.append('q', query)
-    return `${SEARCH_URL}?${params.toString()}`
+    const pairs: Array<[string, string]> = [['lang_id[]', LANG], ['p', String(page)]]
+    if (sort) pairs.push(['sort', sort])
+    if (query) pairs.push(['q', query])
+    return `${SEARCH_URL}?${queryString(pairs)}`
+}
+
+/** Extract a lowercase hostname without using the URL global (unavailable in Paperback). */
+export function urlHost(url: string): string {
+    const m = /^https?:\/\/([^/?#]+)/i.exec(url.trim())
+    return m ? m[1].toLowerCase().replace(/:\d+$/, '') : ''
 }
 
 /** Comic details: payload is a single Comic entity. */
@@ -28,8 +37,7 @@ export function comicUrl(id: string): string {
 
 /** Chapter list. Note: the reference uses the singular `lang_id` here (unlike search). */
 export function releasesUrl(id: string): string {
-    const params = new URLSearchParams({ lang_id: LANG, all: 'true' })
-    return `${SEARCH_URL}/${encodeURIComponent(id)}/releases?${params.toString()}`
+    return `${SEARCH_URL}/${encodeURIComponent(id)}/releases?${queryString([['lang_id', LANG], ['all', 'true']])}`
 }
 
 /** Pages of a chapter, keyed by the chapter UUID from the releases list. */

@@ -80,6 +80,26 @@ function makeSource() {
 }
 
 async function main() {
+    // --- Paperback JavaScriptCore lacks URL and URLSearchParams globals ---
+    {
+        const savedURL = globalThis.URL
+        const savedUSP = globalThis.URLSearchParams
+        globalThis.URL = undefined
+        globalThis.URLSearchParams = undefined
+        try {
+            const built = parser.searchUrl(1, 'relevance', 'space & stars')
+            assert.ok(built.includes('lang_id%5B%5D=en'))
+            assert.ok(built.includes('q=space%20%26%20stars'))
+            assert.equal(parser.urlHost('https://api.globalcomix.com:443/v1/x'), 'api.globalcomix.com')
+            const gc = new GlobalComix(cheerio)
+            const intercepted = await gc.requestManager.interceptor.interceptRequest({ url: built, method: 'GET', headers: {} })
+            assert.equal(intercepted.headers['x-gc-client'], parser.CLIENT_ID)
+            assert.equal(intercepted.headers.Referer, parser.WEB_URL + '/')
+        } finally {
+            globalThis.URL = savedURL
+            globalThis.URLSearchParams = savedUSP
+        }
+    }
     // --- parser helpers ---
     assert.equal(parser.titleToSlug('Space Adventures!'), 'space-adventures')
     assert.equal(parser.titleToSlug('  Weird  --Title '), 'weird-title')
