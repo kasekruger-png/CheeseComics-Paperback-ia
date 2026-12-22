@@ -8,11 +8,11 @@ import type { CheerioAPI } from 'cheerio'
 import {
     CLIENT_ID, ComicResult, PageObject, PaginationState, ReleaseResult, WEB_URL,
     chapterDisplayName, chapterSortingIndexes, comicUrl, imageUrl, parseApiDate,
-    readV2Url, releasesUrl, searchUrl, titleToSlug,
+    readV2Url, releasesUrl, searchUrl, titleToSlug, urlHost,
 } from './parser'
 
 export const GlobalComixInfo: SourceInfo = {
-    version: '1.0.0',
+    version: '1.0.1',
     name: 'GlobalComix',
     icon: 'icon.png',
     author: 'Cheese10',
@@ -59,13 +59,13 @@ export class GlobalComix implements SearchResultsProviding, MangaProviding, Chap
             interceptRequest: async (request: Request) => {
                 // The API requires these headers (x-gc-identmode: cookie = anonymous session).
                 // Only add a Referer for the site's own hosts; never touch the User-Agent.
-                const url = new URL(request.url)
+                const host = urlHost(request.url)
                 const headers: Record<string, string> = { ...(request.headers ?? {}) }
-                if (url.host === 'api.globalcomix.com') {
+                if (host === 'api.globalcomix.com') {
                     headers['x-gc-client'] = CLIENT_ID
                     headers['x-gc-identmode'] = 'cookie'
                     headers['Referer'] = `${WEB_URL}/`
-                } else if (url.host === 'globalcomix.com' || url.host === 'www.globalcomix.com') {
+                } else if (host === 'globalcomix.com' || host === 'www.globalcomix.com') {
                     headers['Referer'] = `${WEB_URL}/`
                 }
                 request.headers = headers
