@@ -61,7 +61,7 @@ function fixtureFor(url) {
             ? { status: 200, data: JSON.stringify({ payload: { results: [COMIC_2], pagination: PAGINATION_P2 } }) }
             : { status: 200, data: JSON.stringify({ payload: { results: [COMIC_1, COMIC_2], pagination: PAGINATION_P1 } }) }
     }
-    if (u.pathname === '/v1/read/12345') return { status: 200, data: JSON.stringify({ payload: { results: COMIC_1 } }) }
+    if (u.pathname === '/v1/comics/12345') return { status: 200, data: JSON.stringify({ payload: { results: COMIC_1 } }) }
     if (u.pathname === '/v1/comics/12345/releases') {
         assert.equal(u.searchParams.get('lang_id'), 'en')
         assert.equal(u.searchParams.get('all'), 'true')
@@ -69,7 +69,7 @@ function fixtureFor(url) {
     }
     if (u.pathname === '/v1/readV2/bbb-222') return { status: 200, data: JSON.stringify(PAGES) }
     if (u.pathname === '/v1/readV2/locked') return { status: 200, data: JSON.stringify({ payload: { results: { page_objects: null } } }) }
-    if (u.pathname === '/v1/read/99999') return { status: 200, data: JSON.stringify({ payload: null }) }
+    if (u.pathname === '/v1/comics/99999') return { status: 200, data: JSON.stringify({ payload: null }) }
     return { status: 404, data: '' }
 }
 

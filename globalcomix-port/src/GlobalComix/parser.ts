@@ -30,9 +30,9 @@ export function urlHost(url: string): string {
     return m ? m[1].toLowerCase().replace(/:\d+$/, '') : ''
 }
 
-/** Comic details: payload is a single Comic entity. */
+/** Comic details: payload is a single Comic entity (verified live: GET /v1/comics/{id}). */
 export function comicUrl(id: string): string {
-    return `${API_URL}/read/${encodeURIComponent(id)}`
+    return `${API_URL}/comics/${encodeURIComponent(id)}`
 }
 
 /** Chapter list. Note: the reference uses the singular `lang_id` here (unlike search). */
