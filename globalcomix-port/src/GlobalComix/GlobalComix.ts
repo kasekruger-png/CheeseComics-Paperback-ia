@@ -12,7 +12,7 @@ import {
 } from './parser'
 
 export const GlobalComixInfo: SourceInfo = {
-    version: '1.0.1',
+    version: '1.0.2',
     name: 'GlobalComix',
     icon: 'icon.png',
     author: 'Cheese10',
