@@ -1,20 +1,26 @@
-// Minimal CBZ proof-of-concept source (Paperback 0.8.11 app, SDK @paperback/types 0.8.7).
+// CBZ proof-of-concept & HTTPS control source (Paperback 0.8.11 app, SDK @paperback/types 0.8.7).
 import {
     BadgeColor, Chapter, ChapterDetails, ChapterProviding, ContentRating,
     HomePageSectionsProviding, HomeSection, HomeSectionType, MangaProviding, PagedResults,
-    Request, SearchField, SearchRequest, SearchResultsProviding, SourceInfo, SourceIntents, SourceManga, TagSection,
+    SearchField, SearchRequest, SearchResultsProviding, SourceInfo, SourceIntents, SourceManga, TagSection,
 } from '@paperback/types'
 import type { CheerioAPI } from 'cheerio'
-import { buildStoredZip, bytesToBase64, base64ToBytes, detectArchiveFormat, extractComicPages, listZipEntries } from './shared/archive'
-import { responseToBytes } from './shared/download-handler'
+import { buildStoredZip, base64ToBytes, detectArchiveFormat, extractComicPages, listZipEntries } from './shared/archive'
+import { responseToBytes, sanitizeUrlForLog, validateHttpDownload } from './shared/download-handler'
 import { BLUE_PNG_B64, GREEN_PNG_B64, RED_PNG_B64 } from './testPages'
 
+export const HTTPS_CONTROL_PAGES: readonly string[] = [
+    'https://raw.githubusercontent.com/kasekruger-png/CheeseComics-Paperback-ia/main/probe-port/assets/red.png',
+    'https://raw.githubusercontent.com/kasekruger-png/CheeseComics-Paperback-ia/main/probe-port/assets/green.png',
+    'https://raw.githubusercontent.com/kasekruger-png/CheeseComics-Paperback-ia/main/probe-port/assets/blue.png',
+]
+
 export const RuntimeProbeInfo: SourceInfo = {
-    version: '1.1.0',
+    version: '1.2.0',
     name: 'CBZ Proof of Concept',
     icon: 'icon.png',
     author: 'Cheese10',
-    description: 'Temporary Phase 3 proof of concept: unpacks a test CBZ inside Paperback and returns pages. Search a direct authorized .cbz URL to test a remote file.',
+    description: 'Phase 3 PoC: HTTPS control test (red/green/blue) + pure-JS CBZ unpacker & validator for Paperback 0.8.11. Search a direct authorized .cbz URL to test remote CBZ extraction.',
     contentRating: ContentRating.EVERYONE,
     websiteBaseURL: 'https://github.com/kasekruger-png/CheeseComics-Paperback-ia',
     sourceTags: [{ text: 'Diagnostics', type: BadgeColor.GREY }],
@@ -34,18 +40,27 @@ function makeTestCbz(): Uint8Array {
 export class RuntimeProbe implements SearchResultsProviding, MangaProviding, ChapterProviding, HomePageSectionsProviding {
     constructor(private cheerio: CheerioAPI) {}
 
-    readonly requestManager = App.createRequestManager({ requestsPerSecond: 2, requestTimeout: 120000 })
+    readonly requestManager = App.createRequestManager({
+        requestsPerSecond: 2,
+        requestTimeout: 120000,
+        interceptor: {
+            interceptRequest: async request => request,
+            interceptResponse: async response => response,
+        },
+    })
 
-    getMangaShareUrl(mangaId: string): string { return mangaId.startsWith('http') ? mangaId : 'https://github.com/kasekruger-png/CheeseComics-Paperback-ia' }
+    getMangaShareUrl(mangaId: string): string {
+        return mangaId.startsWith('http') ? mangaId : 'https://github.com/kasekruger-png/CheeseComics-Paperback-ia'
+    }
 
     async getMangaDetails(mangaId: string): Promise<SourceManga> {
         const remote = mangaId.startsWith('http')
         return App.createSourceManga({
             id: mangaId,
             mangaInfo: App.createMangaInfo({
-                titles: [remote ? mangaId.split('/').pop() || 'Remote CBZ' : 'Built-in 3-Page Test CBZ'],
+                titles: [remote ? sanitizeUrlForLog(mangaId).split('/').pop() || 'Remote CBZ' : 'Built-in 3-Page Test CBZ'],
                 image: '', author: 'Cheese10', artist: 'Cheese10', status: 'Ongoing',
-                desc: 'Chapter A shows runtime download diagnostics. Chapter B unpacks a 3-page CBZ (expect red, green, blue pages).',
+                desc: 'Test A: HTTPS Control (red, green, blue). Test B: Built-in CBZ extraction & Paperback 0.8.11 delivery check. Test D: Runtime diagnostics.',
                 tags: [],
             }),
         })
@@ -53,35 +68,53 @@ export class RuntimeProbe implements SearchResultsProviding, MangaProviding, Cha
 
     async getChapters(mangaId: string): Promise<Chapter[]> {
         const list: Chapter[] = [
-            App.createChapter({ id: 'A-diag', name: 'A. TAP FIRST: binary download + CBZ engine diagnostics', chapNum: 1, sortingIndex: 2 }),
-            App.createChapter({ id: 'B-pages', name: 'B. Read 3-page CBZ (page 1 red, page 2 green, page 3 blue)', chapNum: 2, sortingIndex: 1 }),
+            App.createChapter({ id: 'A-https-control', name: 'A. HTTPS Control Test (1: Red, 2: Green, 3: Blue)', chapNum: 1, sortingIndex: 3 }),
+            App.createChapter({ id: 'B-cbz-extract', name: 'B. Built-in 3-Page CBZ Extraction Check', chapNum: 2, sortingIndex: 2 }),
+            App.createChapter({ id: 'D-diag', name: 'D. Runtime & Binary Download Diagnostics', chapNum: 4, sortingIndex: 0 }),
         ]
         if (mangaId.startsWith('http')) {
-            list.push(App.createChapter({ id: 'C-remote:' + mangaId, name: 'C. Download & read remote CBZ URL', chapNum: 3, sortingIndex: 0 }))
+            list.push(App.createChapter({ id: 'C-remote:' + mangaId, name: 'C. Download & Validate Remote CBZ URL', chapNum: 3, sortingIndex: 1 }))
         }
         return list
     }
 
     async getChapterDetails(mangaId: string, chapterId: string): Promise<ChapterDetails> {
-        if (chapterId === 'B-pages') {
-            const pages = extractComicPages(makeTestCbz()).map(p => `data:${p.mimeType};base64,${bytesToBase64(p.bytes)}`)
-            return App.createChapterDetails({ id: chapterId, mangaId, pages })
+        if (chapterId === 'A-https-control') {
+            return App.createChapterDetails({
+                id: chapterId,
+                mangaId,
+                pages: [...HTTPS_CONTROL_PAGES],
+            })
+        }
+
+        if (chapterId === 'B-cbz-extract') {
+            const pages = extractComicPages(makeTestCbz())
+            const summary = pages.map(p => `${p.name} (${p.mimeType}, ${p.bytes.length}B)`).join(', ')
+            throw new Error(
+                `CBZ_EXTRACTED_OK: ${pages.length} pages validated [${summary}]. ` +
+                'Paperback 0.8.11 limitation: ChapterDetails.pages only accepts http(s):// URLs (data: URLs fail with Kingfisher invalidURLResponse, ' +
+                '@paperback/types 0.8.7 has no local image/cache API, and App.createRawData returns null on 0.8 iOS). ' +
+                'An external HTTPS image-serving endpoint is required to display extracted CBZ pages in the built-in reader.',
+            )
         }
 
         if (chapterId.startsWith('C-remote:')) {
             const url = chapterId.slice('C-remote:'.length)
             const resp = await this.requestManager.schedule(App.createRequest({ url, method: 'GET' }), 1)
-            if (resp.status !== 200) throw new Error(`Remote CBZ download failed: HTTP ${resp.status}`)
-            const conv = responseToBytes(resp)
-            if (!conv.bytes) throw new Error('PROBE_REMOTE_FAIL: ' + conv.info)
-            const pages = extractComicPages(conv.bytes).map(p => `data:${p.mimeType};base64,${bytesToBase64(p.bytes)}`)
-            return App.createChapterDetails({ id: chapterId, mangaId, pages })
+            const { bytes, info } = validateHttpDownload(resp, url)
+            const pages = extractComicPages(bytes)
+            const summary = pages.slice(0, 5).map(p => `${p.name} (${p.mimeType}, ${p.bytes.length}B)`).join(', ')
+            throw new Error(
+                `REMOTE_CBZ_EXTRACTED_OK (${info}): ${pages.length} pages validated [${summary}${pages.length > 5 ? ', ...' : ''}]. ` +
+                'Paperback 0.8.11 requires HTTPS page URLs; local binary page injection is unsupported in SDK 0.8.7.',
+            )
         }
 
-        // A-diag: report environment + binary download behavior + internal CBZ unpack verification.
+        // D-diag: report environment + binary download behavior + internal CBZ unpack verification.
         const lines: string[] = []
         lines.push(`WebAssembly=${typeof (globalThis as any).WebAssembly}`)
         lines.push(`createByteArray=${typeof (App as any).createByteArray}`)
+        lines.push(`createRawData=${typeof (App as any).createRawData}`)
         lines.push(`btoa=${typeof (globalThis as any).btoa}`)
         const selfCbz = makeTestCbz()
         try {
@@ -91,17 +124,15 @@ export class RuntimeProbe implements SearchResultsProviding, MangaProviding, Cha
             lines.push(`selfCbzERR=${String(e?.message ?? e)}`)
         }
 
-        const targets = [
-            'https://raw.githubusercontent.com/kasekruger-png/CheeseComics-Paperback-ia/main/xoxo-port/src/XoxoComics/icon.png',
-        ]
+        const targets = [HTTPS_CONTROL_PAGES[0]]
         for (const url of targets) {
             try {
                 const resp = await this.requestManager.schedule(App.createRequest({ url, method: 'GET' }), 1)
                 const conv = responseToBytes(resp)
                 const b0 = conv.bytes ? conv.bytes[0] : -1
-                lines.push(`fetch ${url.split('/').pop()} status=${resp.status} ${conv.info} firstByte=${b0} fmt=${conv.bytes ? detectArchiveFormat(conv.bytes) : 'n/a'}`)
+                lines.push(`fetch ${sanitizeUrlForLog(url).split('/').pop()} status=${resp.status} ${conv.info} firstByte=${b0}`)
             } catch (e: any) {
-                lines.push(`fetchERR ${url.split('/').pop()}: ${String(e?.message ?? e)}`)
+                lines.push(`fetchERR ${sanitizeUrlForLog(url).split('/').pop()}: ${String(e?.message ?? e)}`)
             }
         }
         throw new Error('PROBE_RESULTS\n' + lines.join('\n'))
@@ -126,10 +157,11 @@ export class RuntimeProbe implements SearchResultsProviding, MangaProviding, Cha
     async getSearchResults(request: SearchRequest, metadata: { page?: number } | undefined): Promise<PagedResults> {
         const q = (request.title ?? '').trim()
         const mangaId = q.startsWith('http') ? q : 'builtin'
-        const title = q.startsWith('http') ? q.split('/').pop() || 'Remote CBZ' : 'Built-in 3-Page Test CBZ'
+        const title = q.startsWith('http') ? sanitizeUrlForLog(q).split('/').pop() || 'Remote CBZ' : 'Built-in 3-Page Test CBZ'
         return App.createPagedResults({
             results: [App.createPartialSourceManga({ mangaId, title, image: '' })],
             metadata: undefined,
         })
     }
 }
+

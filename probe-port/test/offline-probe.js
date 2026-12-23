@@ -3,9 +3,11 @@ const zlib = require('node:zlib')
 const fs = require('node:fs')
 require('@paperback/runtime-polyfills')
 const cheerio = require('cheerio')
-const { RuntimeProbe } = require('../tmp/RuntimeProbe/RuntimeProbe')
+const { RuntimeProbe, HTTPS_CONTROL_PAGES } = require('../tmp/RuntimeProbe/RuntimeProbe')
 const { inflateRaw } = require('../tmp/RuntimeProbe/shared/inflate')
 const { extractComicPages, buildStoredZip, bytesToBase64, base64ToBytes, detectArchiveFormat, crc32 } = require('../tmp/RuntimeProbe/shared/archive')
+const { validateImageBytes, detectImageMimeFromBytes } = require('../tmp/RuntimeProbe/shared/image-validation')
+const { validateHttpDownload, sanitizeUrlForLog } = require('../tmp/RuntimeProbe/shared/download-handler')
 const { RED_PNG_B64, GREEN_PNG_B64, BLUE_PNG_B64 } = require('../tmp/RuntimeProbe/testPages')
 
 function buildZipDeflated(files, compress) {
@@ -51,6 +53,18 @@ async function main() {
     const pngBytes = base64ToBytes(RED_PNG_B64)
     assert.equal(bytesToBase64(pngBytes), RED_PNG_B64)
 
+    // PNG & JPEG magic-byte validation tests
+    assert.equal(detectImageMimeFromBytes(pngBytes), 'image/png')
+    assert.equal(validateImageBytes(pngBytes, 'image/png').valid, true)
+    assert.equal(validateImageBytes(pngBytes, 'image/jpeg').valid, false)
+
+    const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])
+    assert.equal(detectImageMimeFromBytes(fakeJpeg), 'image/jpeg')
+    assert.equal(validateImageBytes(fakeJpeg, 'image/jpeg').valid, true)
+    assert.equal(validateImageBytes(new Uint8Array([0x00, 0x01, 0x02]), 'image/jpeg').valid, false)
+    assert.equal(validateImageBytes(new Uint8Array(0), 'image/png').valid, false)
+
+    // Stored & deflated ZIP extraction + natural numeric sorting + metadata filtering
     for (const comp of [false, true, 1]) {
         const zip = buildZipDeflated([
             { name: 'ComicInfo.xml', data: Buffer.from('<xml/>') },
@@ -66,6 +80,14 @@ async function main() {
         assert.equal(bytesToBase64(pages[0].bytes), RED_PNG_B64)
     }
 
+    // Corrupted, empty, and invalid-image archive error handling
+    assert.throws(() => extractComicPages(new Uint8Array(0)), /empty/i)
+    assert.throws(() => extractComicPages(new Uint8Array([1, 2, 3, 4])), /Unsupported comic format/)
+    const noPagesZip = buildStoredZip([{ name: 'ComicInfo.xml', data: Buffer.from('<x/>') }])
+    assert.throws(() => extractComicPages(noPagesZip), /no supported page images/i)
+    const badImageZip = buildStoredZip([{ name: '1.png', data: new Uint8Array([0xde, 0xad, 0xbe, 0xef]) }])
+    assert.throws(() => extractComicPages(badImageZip), /Invalid image data/)
+
     if (process.env.PY_ZIP) {
         const zb = new Uint8Array(fs.readFileSync(process.env.PY_ZIP))
         const pages = extractComicPages(zb)
@@ -73,27 +95,54 @@ async function main() {
         assert.equal(bytesToBase64(pages[1].bytes), GREEN_PNG_B64)
     }
 
+    // HTTP download error handling & log sanitization
+    assert.equal(sanitizeUrlForLog('https://example.com/a.cbz?token=secret#frag'), 'https://example.com/a.cbz?...')
+    assert.throws(() => validateHttpDownload({ status: 403, data: '', headers: {} }, 'https://example.com/a.cbz?token=secret'), /HTTP 403.*expired or unauthorized/)
+    assert.throws(() => validateHttpDownload({ status: 500, data: '', headers: {} }, 'https://example.com/a.cbz'), /HTTP 500/)
+    assert.throws(
+        () => validateHttpDownload({ status: 200, data: 'abc', headers: { 'Content-Length': '100' } }, 'https://example.com/a.cbz'),
+        /Interrupted download/,
+    )
+
+    // RuntimeProbe source tests
     const src = new RuntimeProbe(cheerio)
     const cbz = buildStoredZip([{ name: '2.png', data: base64ToBytes(GREEN_PNG_B64) }, { name: '1.png', data: base64ToBytes(RED_PNG_B64) }])
     src.requestManager.schedule = async () => {
         const raw = { length: cbz.length, toString() { return '' } }
         for (let i = 0; i < cbz.length; i++) raw[i] = cbz[i]
-        return { status: 200, data: '', rawData: raw }
+        return { status: 200, data: '', headers: {}, rawData: raw }
     }
     const chs = await src.getChapters('https://example.test/test.cbz')
-    assert.equal(chs.length, 3)
+    assert.equal(chs.length, 4)
 
-    await assert.rejects(() => src.getChapterDetails('builtin', 'A-diag'), e => e.message.includes('selfCbzOK') && e.message.includes('pages=3'))
-    const builtPages = await src.getChapterDetails('builtin', 'B-pages')
-    assert.equal(builtPages.pages.length, 3)
-    assert.equal(builtPages.pages[0].replace(/^data:image\/png;base64,/, ''), RED_PNG_B64)
-    assert.equal(builtPages.pages[1].replace(/^data:image\/png;base64,/, ''), GREEN_PNG_B64)
-    assert.equal(builtPages.pages[2].replace(/^data:image\/png;base64,/, ''), BLUE_PNG_B64)
+    // Test A: HTTPS Control Test (3 HTTPS URLs in Red, Green, Blue order, no data: URLs)
+    const httpsControl = await src.getChapterDetails('builtin', 'A-https-control')
+    assert.equal(httpsControl.pages.length, 3)
+    assert.deepEqual(httpsControl.pages, HTTPS_CONTROL_PAGES)
+    assert.ok(httpsControl.pages[0].endsWith('/red.png'))
+    assert.ok(httpsControl.pages[1].endsWith('/green.png'))
+    assert.ok(httpsControl.pages[2].endsWith('/blue.png'))
+    for (const p of httpsControl.pages) {
+        assert.ok(p.startsWith('https://'), `Expected https:// URL, got ${p}`)
+        assert.ok(!p.startsWith('data:'), 'Must not return Base64 data: URL')
+    }
 
-    const remotePages = await src.getChapterDetails('https://example.test/test.cbz', 'C-remote:https://example.test/test.cbz')
-    assert.equal(remotePages.pages.length, 2)
-    assert.equal(remotePages.pages[0].replace(/^data:image\/png;base64,/, ''), RED_PNG_B64)
+    // Test B: Built-in CBZ extraction & honest Paperback 0.8.11 limitation reporting
+    await assert.rejects(
+        () => src.getChapterDetails('builtin', 'B-cbz-extract'),
+        e => e.message.includes('CBZ_EXTRACTED_OK: 3 pages validated') && e.message.includes('pages/1.png') && e.message.includes('pages/10.png'),
+    )
 
-    console.log('offline-probe: all CBZ/DEFLATE tests passed')
+    // Test C: Remote CBZ download, validation & extraction
+    await assert.rejects(
+        () => src.getChapterDetails('https://example.test/test.cbz', 'C-remote:https://example.test/test.cbz'),
+        e => e.message.includes('REMOTE_CBZ_EXTRACTED_OK') && e.message.includes('2 pages validated'),
+    )
+
+    // Test D: Diagnostics probe
+    await assert.rejects(() => src.getChapterDetails('builtin', 'D-diag'), e => e.message.includes('selfCbzOK') && e.message.includes('pages=3'))
+
+    console.log('offline-probe: all CBZ/DEFLATE, image validation, HTTP error, and HTTPS control tests passed')
 }
 main().catch(e => { console.error(e); process.exit(1) })
+
