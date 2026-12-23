@@ -1,0 +1,177 @@
+name: Build and Deploy Extension
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Unzip and add XOXO Comics
+        run: |
+          unzip -q -o paperback-internet-archive.zip
+          # Extra source bundles (XOXO Comics v2, BatCave). Each one extracts over/into its own
+          # folder; a bundle that was uploaded as a plain folder instead of a zip is simply used as-is.
+          for bundle in xoxo-port-v2.zip batcave-port.zip rco-port.zip zipcomic-port.zip rac-port.zip dcm-port.zip; do
+            if [ -f "$bundle" ]; then unzip -q -o "$bundle"; fi
+          done
+
+          # Update the Paperback 0.8 repository metadata before bundling.
+          node <<'NODE'
+          const fs = require('node:fs');
+          const packagePath = 'paperback-internet-archive/package.json';
+          const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf8'));
+          pkg.repositoryName = "Cheese's Comics Extensions";
+          pkg.description = 'Paperback 0.8 extensions: Internet Archive, XOXO Comics, BatCave, ReadComicOnline, ZipComic, ReadAllComics, Digital Comic Museum, GlobalComix and YSK Comics.';
+          pkg.repository = {
+            type: 'git',
+            url: 'git+https://github.com/kasekruger-png/CheeseComics-Paperback-ia.git'
+          };
+          pkg.homepage = 'https://kasekruger-png.github.io/CheeseComics-Paperback-ia/';
+          fs.writeFileSync(packagePath, JSON.stringify(pkg, null, 2) + '\n');
+          NODE
+
+          # Replace any references left behind by the old GitHub repository name.
+          find paperback-internet-archive -type f \( -name '*.md' -o -name '*.json' \) -exec sed -i \
+            -e 's#https://kasekruger-png.github.io/paperback-ia#https://kasekruger-png.github.io/cheesecomics-paperback-ia#g' \
+            -e 's#https://github.com/kasekruger-png/paperback-ia#https://github.com/kasekruger-png/CheeseComics-Paperback-ia#g' {} +
+
+          mkdir -p paperback-internet-archive/src/XoxoComics
+          cp -R xoxo-port/src/XoxoComics/. paperback-internet-archive/src/XoxoComics/
+          sed -i "s/author: 'port of the Keiyoushi extension'/author: 'Cheese10'/" paperback-internet-archive/src/InternetArchive/InternetArchive.ts
+          cp xoxo-port/test/offline-xoxo.js paperback-internet-archive/test/offline-xoxo.js
+          mkdir -p paperback-internet-archive/src/BatCave
+          cp -R batcave-port/src/BatCave/. paperback-internet-archive/src/BatCave/
+          cp batcave-port/test/offline-batcave.js paperback-internet-archive/test/offline-batcave.js
+          mkdir -p paperback-internet-archive/src/ReadComicOnline
+          cp -R rco-port/src/ReadComicOnline/. paperback-internet-archive/src/ReadComicOnline/
+          cp rco-port/test/offline-readcomiconline.js paperback-internet-archive/test/offline-readcomiconline.js
+          mkdir -p paperback-internet-archive/src/ZipComic
+          cp -R zipcomic-port/src/ZipComic/. paperback-internet-archive/src/ZipComic/
+          cp zipcomic-port/test/offline-zipcomic.js paperback-internet-archive/test/offline-zipcomic.js
+          mkdir -p paperback-internet-archive/src/ReadAllComics
+          cp -R rac-port/src/ReadAllComics/. paperback-internet-archive/src/ReadAllComics/
+          cp rac-port/test/offline-readallcomics.js paperback-internet-archive/test/offline-readallcomics.js
+          mkdir -p paperback-internet-archive/src/DigitalComicMuseum
+          cp -R dcm-port/src/DigitalComicMuseum/. paperback-internet-archive/src/DigitalComicMuseum/
+          cp dcm-port/test/offline-digitalcomicmuseum.js paperback-internet-archive/test/offline-digitalcomicmuseum.js
+          mkdir -p paperback-internet-archive/src/GlobalComix/includes
+          cp -R globalcomix-port/src/GlobalComix/. paperback-internet-archive/src/GlobalComix/
+          node paperback-internet-archive/src/GlobalComix/includes/make-icon.js > paperback-internet-archive/src/GlobalComix/includes/icon.png
+          cp globalcomix-port/test/offline-globalcomix.js paperback-internet-archive/test/offline-globalcomix.js
+          mkdir -p paperback-internet-archive/src/YskComics/includes
+          cp -R ysk-port/src/YskComics/. paperback-internet-archive/src/YskComics/
+          node paperback-internet-archive/src/YskComics/includes/make-icon.js > paperback-internet-archive/src/YskComics/includes/icon.png
+          cp ysk-port/test/offline-ysk.js paperback-internet-archive/test/offline-ysk.js
+          mkdir -p paperback-internet-archive/src/RuntimeProbe/includes
+          cp -R probe-port/src/RuntimeProbe/. paperback-internet-archive/src/RuntimeProbe/
+          node paperback-internet-archive/src/RuntimeProbe/includes/make-icon.js > paperback-internet-archive/src/RuntimeProbe/includes/icon.png
+          cp probe-port/test/offline-probe.js paperback-internet-archive/test/offline-probe.js
+
+      - name: Install
+        run: npm ci
+        working-directory: paperback-internet-archive
+
+      - name: Type check
+        run: npm run typecheck
+        working-directory: paperback-internet-archive
+
+      - name: Offline tests
+        run: npm run test:offline
+        working-directory: paperback-internet-archive
+
+      - name: XOXO Comics offline tests
+        run: node test/offline-xoxo.js
+        working-directory: paperback-internet-archive
+
+      - name: BatCave offline tests
+        run: node test/offline-batcave.js
+        working-directory: paperback-internet-archive
+
+      - name: ReadComicOnline offline tests
+        run: node test/offline-readcomiconline.js
+        working-directory: paperback-internet-archive
+
+      - name: ZipComic offline tests
+        run: node test/offline-zipcomic.js
+        working-directory: paperback-internet-archive
+
+      - name: ReadAllComics offline tests
+        run: node test/offline-readallcomics.js
+        working-directory: paperback-internet-archive
+
+      - name: Digital Comic Museum offline tests
+        run: node test/offline-digitalcomicmuseum.js
+        working-directory: paperback-internet-archive
+
+      - name: GlobalComix offline tests
+        run: node test/offline-globalcomix.js
+        working-directory: paperback-internet-archive
+
+      - name: Runtime Probe offline tests
+        run: node test/offline-probe.js
+        working-directory: paperback-internet-archive
+
+      - name: Ysk Comics offline tests
+        run: node test/offline-ysk.js
+        working-directory: paperback-internet-archive
+
+      - name: Test against archive.org
+        run: npm run test:live
+        working-directory: paperback-internet-archive
+
+      - name: Bundle
+        run: GITHUB_REPOSITORY='kasekruger-png/CheeseComics-Paperback-ia' npm run bundle
+        working-directory: paperback-internet-archive
+
+      - name: Correct the Paperback 0.8 install URL
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = 'bundles/index.html';
+          let html = fs.readFileSync(path, 'utf8');
+
+          // Paperback's generated URL may or may not include a trailing slash.
+          // Match either form, then write the exact case-sensitive Pages URL.
+          const encodedPattern = /https%3A%2F%2Fkasekruger-png\.github\.io%2Fcheesecomics-paperback-ia(?:%2F)?/gi;
+          const plainPattern = /https:\/\/kasekruger-png\.github\.io\/cheesecomics-paperback-ia\/?/gi;
+          html = html.replace(encodedPattern, 'https%3A%2F%2Fkasekruger-png.github.io%2FCheeseComics-Paperback-ia%2F');
+          html = html.replace(plainPattern, 'https://kasekruger-png.github.io/CheeseComics-Paperback-ia/');
+
+          const expected = 'https%3A%2F%2Fkasekruger-png.github.io%2FCheeseComics-Paperback-ia%2F';
+          if (!html.includes('CheeseComics-Paperback-ia')) {
+            throw new Error('Correct GitHub Pages repository path was not found in generated homepage.');
+          }
+          fs.writeFileSync(path, html);
+          console.log('Corrected generated homepage to use the canonical GitHub Pages path.');
+          NODE
+        working-directory: paperback-internet-archive
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: paperback-internet-archive/bundles
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
