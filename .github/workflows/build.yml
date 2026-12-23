@@ -75,6 +75,10 @@ jobs:
           cp -R ysk-port/src/YskComics/. paperback-internet-archive/src/YskComics/
           node paperback-internet-archive/src/YskComics/includes/make-icon.js > paperback-internet-archive/src/YskComics/includes/icon.png
           cp ysk-port/test/offline-ysk.js paperback-internet-archive/test/offline-ysk.js
+          mkdir -p paperback-internet-archive/src/RuntimeProbe/includes
+          cp -R probe-port/src/RuntimeProbe/. paperback-internet-archive/src/RuntimeProbe/
+          node paperback-internet-archive/src/RuntimeProbe/includes/make-icon.js > paperback-internet-archive/src/RuntimeProbe/includes/icon.png
+          cp probe-port/test/offline-probe.js paperback-internet-archive/test/offline-probe.js
 
       - name: Install
         run: npm ci
@@ -114,6 +118,10 @@ jobs:
 
       - name: GlobalComix offline tests
         run: node test/offline-globalcomix.js
+        working-directory: paperback-internet-archive
+
+      - name: CBZ Proof of Concept offline tests
+        run: node test/offline-probe.js
         working-directory: paperback-internet-archive
 
       - name: Ysk Comics offline tests
