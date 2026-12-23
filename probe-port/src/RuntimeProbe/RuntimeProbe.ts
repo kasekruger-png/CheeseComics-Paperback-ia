@@ -10,9 +10,9 @@ import { responseToBytes, sanitizeUrlForLog, validateHttpDownload } from './shar
 import { BLUE_PNG_B64, GREEN_PNG_B64, RED_PNG_B64 } from './testPages'
 
 export const HTTPS_CONTROL_PAGES: readonly string[] = [
-    'https://raw.githubusercontent.com/kasekruger-png/CheeseComics-Paperback-ia/fix/cbz-image-delivery/probe-port/assets/red.png',
-    'https://raw.githubusercontent.com/kasekruger-png/CheeseComics-Paperback-ia/fix/cbz-image-delivery/probe-port/assets/green.png',
-    'https://raw.githubusercontent.com/kasekruger-png/CheeseComics-Paperback-ia/fix/cbz-image-delivery/probe-port/assets/blue.png',
+    'https://raw.githubusercontent.com/kasekruger-png/CheeseComics-Paperback-ia/main/probe-port/assets/red.png',
+    'https://raw.githubusercontent.com/kasekruger-png/CheeseComics-Paperback-ia/main/probe-port/assets/green.png',
+    'https://raw.githubusercontent.com/kasekruger-png/CheeseComics-Paperback-ia/main/probe-port/assets/blue.png',
 ]
 
 export const RuntimeProbeInfo: SourceInfo = {
