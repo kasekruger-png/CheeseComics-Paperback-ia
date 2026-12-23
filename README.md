@@ -21,6 +21,7 @@ https://kasekruger-png.github.io/CheeseComics-Paperback-ia/
 - Digital Comic Museum
 - GlobalComix
 - YSK Comics
+- RCO Comics
 
 All extensions are built for Paperback 0.8.
 
