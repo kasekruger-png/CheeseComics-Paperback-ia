@@ -1,7 +1,11 @@
 // Reusable ZIP/CBZ inspection and extraction. Supports stored (0) and deflate (8) entries.
 import { inflateRaw } from './inflate'
 import { isHiddenOrMetadata, naturalCompare } from './page-order'
-import { mimeForImageName } from './image-validation'
+import { mimeForImageName, validateImageBytes } from './image-validation'
+
+export const MAX_ARCHIVE_BYTES = 200 * 1024 * 1024 // 200 MB
+export const MAX_ARCHIVE_ENTRIES = 2000
+export const MAX_PAGE_BYTES = 50 * 1024 * 1024 // 50 MB per page
 
 export interface ArchivePage {
     name: string
@@ -28,6 +32,8 @@ function asciiName(bytes: Uint8Array, start: number, len: number): string {
 export interface ZipEntryMeta { name: string; method: number; compSize: number; uncompSize: number; localOffset: number }
 
 export function listZipEntries(bytes: Uint8Array): ZipEntryMeta[] {
+    if (!bytes || bytes.length === 0) throw new Error('Archive is empty (0 bytes)')
+    if (bytes.length > MAX_ARCHIVE_BYTES) throw new Error(`Archive exceeds maximum supported size (${bytes.length} bytes)`)
     if (detectArchiveFormat(bytes) !== 'zip') throw new Error('Not a ZIP/CBZ file (bad signature)')
     const maxScan = Math.max(0, bytes.length - 65557)
     let eocd = -1
@@ -36,9 +42,11 @@ export function listZipEntries(bytes: Uint8Array): ZipEntryMeta[] {
     }
     if (eocd < 0) throw new Error('ZIP end-of-central-directory not found (truncated download?)')
     const total = u16(bytes, eocd + 10)
+    if (total > MAX_ARCHIVE_ENTRIES) throw new Error(`Archive has too many entries (${total} > ${MAX_ARCHIVE_ENTRIES})`)
     let p = u32(bytes, eocd + 16)
     const entries: ZipEntryMeta[] = []
     for (let i = 0; i < total; i++) {
+        if (p < 0 || p + 46 > bytes.length) throw new Error('Corrupt ZIP central directory offset')
         if (u32(bytes, p) !== 0x02014b50) throw new Error('Corrupt ZIP central directory header')
         const method = u16(bytes, p + 10)
         const compSize = u32(bytes, p + 20)
@@ -47,6 +55,7 @@ export function listZipEntries(bytes: Uint8Array): ZipEntryMeta[] {
         const eLen = u16(bytes, p + 30)
         const cLen = u16(bytes, p + 32)
         const localOffset = u32(bytes, p + 42)
+        if (p + 46 + nLen > bytes.length) throw new Error('Truncated ZIP central directory entry')
         const name = asciiName(bytes, p + 46, nLen)
         entries.push({ name, method, compSize, uncompSize, localOffset })
         p += 46 + nLen + eLen + cLen
@@ -55,19 +64,23 @@ export function listZipEntries(bytes: Uint8Array): ZipEntryMeta[] {
 }
 
 function extractEntry(bytes: Uint8Array, entry: ZipEntryMeta): Uint8Array {
+    if (entry.localOffset < 0 || entry.localOffset + 30 > bytes.length) throw new Error('Corrupt ZIP local header offset')
     if (u32(bytes, entry.localOffset) !== 0x04034b50) throw new Error('Corrupt ZIP local header')
+    if (entry.uncompSize > MAX_PAGE_BYTES) throw new Error(`Archive entry exceeds max page size (${entry.uncompSize} bytes)`)
     const nLen = u16(bytes, entry.localOffset + 26)
     const eLen = u16(bytes, entry.localOffset + 28)
     const dataStart = entry.localOffset + 30 + nLen + eLen
+    if (dataStart + entry.compSize > bytes.length) throw new Error('Truncated archive entry data')
     const raw = bytes.subarray(dataStart, dataStart + entry.compSize)
     if (raw.length !== entry.compSize) throw new Error('Truncated archive entry data')
-    if (entry.method === 0) return raw.slice()
+    if (entry.method === 0) return raw
     if (entry.method === 8) return inflateRaw(raw, entry.uncompSize)
     throw new Error(`Unsupported ZIP compression method ${entry.method}`)
 }
 
-/** Extracts image pages, skipping ComicInfo.xml, hidden files and __MACOSX, sorted naturally. */
+/** Extracts image pages, skipping ComicInfo.xml, hidden files and __MACOSX, sorted naturally, and validates image headers. */
 export function extractComicPages(bytes: Uint8Array): ArchivePage[] {
+    if (!bytes || bytes.length === 0) throw new Error('Archive is empty (0 bytes)')
     const format = detectArchiveFormat(bytes)
     if (format !== 'zip') throw new Error(`Unsupported comic format '${format}' — this proof of concept handles CBZ/ZIP only`)
     const entries = listZipEntries(bytes).filter(e =>
@@ -77,11 +90,16 @@ export function extractComicPages(bytes: Uint8Array): ArchivePage[] {
     entries.sort((a, b) => naturalCompare(a.name, b.name))
     const pages: ArchivePage[] = []
     for (const e of entries) {
+        const expectedMime = mimeForImageName(e.name)!
         const b = extractEntry(bytes, e)
         if (b.length === 0) continue
-        pages.push({ name: e.name, mimeType: mimeForImageName(e.name)!, bytes: b })
+        const check = validateImageBytes(b, expectedMime)
+        if (!check.valid) {
+            throw new Error(`Invalid image data for '${e.name}': ${check.reason}`)
+        }
+        pages.push({ name: e.name, mimeType: check.detectedMime ?? expectedMime, bytes: b })
     }
-    if (!pages.length) throw new Error('Archive page images were empty')
+    if (!pages.length) throw new Error('Archive page images were empty or missing')
     return pages
 }
 
