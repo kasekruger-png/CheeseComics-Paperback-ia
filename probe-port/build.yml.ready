@@ -120,7 +120,7 @@ jobs:
         run: node test/offline-globalcomix.js
         working-directory: paperback-internet-archive
 
-      - name: Runtime Probe offline tests
+      - name: CBZ Proof of Concept offline tests
         run: node test/offline-probe.js
         working-directory: paperback-internet-archive
 
