@@ -85,10 +85,19 @@ jobs:
           node paperback-internet-archive/src/RCOComics/includes/make-icon.js > paperback-internet-archive/src/RCOComics/includes/icon.png
           cp rco-comics-port/test/offline-rco.js paperback-internet-archive/test/offline-rco.js
 
+          # Clean any remaining 0.8 API patterns from TypeScript source files
+          find paperback-internet-archive/src -name '*.ts' -exec sed -i 's/BadgeColor//g' {} \;
+          find paperback-internet-archive/src -name '*.ts' -exec sed -i 's/HomePageSectionsProviding/DiscoverSectionProviding/g' {} \;
+          find paperback-internet-archive/src -name '*.ts' -exec sed -i 's/HomeSectionType//g' {} \;
+          find paperback-internet-archive/src -name '*.ts' -exec sed -i 's/HomeSection//g' {} \;
+          find paperback-internet-archive/src -name '*.ts' -exec sed -i 's/PartialSourceManga//g' {} \;
+          find paperback-internet-archive/src -name '*.ts' -exec sed -i 's/SearchRequest/SearchQuery/g' {} \;
+          find paperback-internet-archive/src -name '*.ts' -exec sed -i 's/SearchField//g' {} \;
+
       - name: Install
         run: |
           rm -rf node_modules package-lock.json
-          npm install
+          npm install cheerio @paperback/types@1.0.0-alpha.95 @paperback/toolchain@1.0.0-alpha.95 --save-dev
         working-directory: paperback-internet-archive
 
       - name: Install correct @paperback types
