@@ -1,6 +1,25 @@
 {
+  "name": "Cheese's Comics Extensions (0.9)",
+  "version": "1.0.0",
+  "repositoryName": "Cheese's Comics Extensions (0.9)",
+  "description": "Paperback 0.9 comic sources: Internet Archive, XOXO Comics, BatCave, ReadComicOnline, ZipComic, ReadAllComics, Digital Comic Museum, GlobalComix, YSK Comics and RCO Comics.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kasekruger-png/CheeseComics-Paperback-ia.git"
+  },
+  "homepage": "https://kasekruger-png.github.io/CheeseComics-Paperback-ia/",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "bundle": "paperback-cli bundle",
+    "serve": "paperback-cli serve"
+  },
+  "dependencies": {
+    "cheerio": "1.0.0-rc.12"
+  },
   "devDependencies": {
-    "@paperback/toolchain": "^1.0.0-alpha.95",
-    "@paperback/types": "^1.0.0-alpha.95"
+    "@paperback/toolchain": "1.0.0-alpha.95",
+    "@paperback/types": "1.0.0-alpha.95",
+    "typescript": "~5.8.3"
   }
 }

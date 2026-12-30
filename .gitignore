@@ -1,8 +1,7 @@
 node_modules/
-package-lock.json
-package.json
-*.zip
 bundles/
+tmp/
+_debug_build/
 *.log
 .DS_Store
 Thumbs.db
