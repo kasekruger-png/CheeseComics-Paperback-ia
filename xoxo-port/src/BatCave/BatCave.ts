@@ -1,6 +1,6 @@
 // Ported to Paperback 0.9 from Keiyoushi's BatCave Mihon extension (Apache-2.0); see NOTICE.
 import {
-    Chapter, ChapterDetails, ChapterProviding, CloudflareBypassRequestProviding, ContentRating,
+    Chapter, ChapterDetails, ChapterProviding, CloudflareBypassRequestProviding, CloudflareBypassRequest, ContentRating,
     DiscoverSectionProviding, DiscoverSectionItem, MangaProviding, Metadata,
     PagedResults, SearchQuery, SearchResultItem, SearchResultsProviding,
     ExtensionInfo, SourceIntents, SourceBadge, SourceDeveloper, Tag, TagSection,
@@ -263,7 +263,17 @@ export class BatCave implements SearchResultsProviding, MangaProviding, ChapterP
     }
 
     // CloudflareBypassRequestProviding
-    async getCloudflareBypassRequestAsync(): Promise<any> {
-        return { url: `${BASE_URL}/`, method: 'GET' }
+    async getCloudflareBypassRequestAsync(): Promise<CloudflareBypassRequest> {
+        return {
+            url: `${BASE_URL}/`,
+            method: 'GET',
+            headers: {
+                'User-Agent': await Application.getDefaultUserAgent(),
+            },
+        }
+    }
+
+    async cloudflareBypassCompleted(): Promise<void> {
+        // Called when cloudflare bypass is completed
     }
 }

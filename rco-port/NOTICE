@@ -1,0 +1,12 @@
+ReadComicOnline Paperback 0.8 port
+==================================
+
+Selectors and request URLs follow the 2026 rewrite of this source for the site's new frontend
+(readcomicsonline.ru), as published at:
+https://github.com/mega-sour/aidoku-sources/tree/main/sources/en.readcomiconline
+The publisher list is taken from that source (scraped from the site's own dropdown).
+
+The older Keiyoushi/Mihon ReadComicOnline extension (readcomiconline.li, encrypted image links) was
+reviewed but not ported, because that scheme is gone from the current site.
+
+This TypeScript port is not affiliated with ReadComicOnline, Keiyoushi, Mihon, Aidoku or Paperback.
