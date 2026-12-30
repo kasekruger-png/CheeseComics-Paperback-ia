@@ -71,6 +71,11 @@ jobs:
           cp -R globalcomix-port/src/GlobalComix/. paperback-internet-archive/src/GlobalComix/
           node paperback-internet-archive/src/GlobalComix/includes/make-icon.js > paperback-internet-archive/src/GlobalComix/includes/icon.png
           cp globalcomix-port/test/offline-globalcomix.js paperback-internet-archive/test/offline-globalcomix.js
+          
+          # Copy migrated Internet Archive source (replaces 0.8 version in original zip)
+          mkdir -p paperback-internet-archive/src/InternetArchive
+          cp -R globalcomix-port/src/InternetArchive/. paperback-internet-archive/src/InternetArchive/
+          
           mkdir -p paperback-internet-archive/src/YskComics/includes
           cp -R ysk-port/src/YskComics/. paperback-internet-archive/src/YskComics/
           node paperback-internet-archive/src/YskComics/includes/make-icon.js > paperback-internet-archive/src/YskComics/includes/icon.png
