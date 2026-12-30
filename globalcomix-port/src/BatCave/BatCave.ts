@@ -263,7 +263,18 @@ export class BatCave implements SearchResultsProviding, MangaProviding, ChapterP
     }
 
     // CloudflareBypassRequestProviding
-    async getCloudflareBypassRequestAsync(): Promise<any> {
-        return { url: `${BASE_URL}/`, method: 'GET' }
+    async getCloudflareBypassRequestAsync(): Promise<CloudflareBypassRequest> {
+        return {
+            url: `${BASE_URL}/`,
+            method: 'GET',
+            headers: {
+                'User-Agent': await Application.getDefaultUserAgent(),
+            },
+        }
+    }
+
+    async cloudflareBypassCompleted(): Promise<void> {
+        // This is called when the bypass is successful.
+        // We can use it to refresh any state if needed.
     }
 }
