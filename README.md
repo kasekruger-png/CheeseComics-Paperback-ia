@@ -1,6 +1,6 @@
 # Cheese's Comics Extensions
 
-A collection of Paperback 0.8 extensions maintained by Cheese10.
+A collection of Paperback extensions maintained by Cheese10.
 
 ## Add to Paperback
 
@@ -8,9 +8,7 @@ A collection of Paperback 0.8 extensions maintained by Cheese10.
 
 https://kasekruger-png.github.io/CheeseComics-Paperback-ia/
 
-[Add Cheese's Comics Extensions to Paperback](https://kasekruger-png.github.io/CheeseComics-Paperback-ia/)
-
-## Available Sources
+## Available Sources (Paperback 0.9)
 
 - Internet Archive
 - XOXO Comics
@@ -22,8 +20,6 @@ https://kasekruger-png.github.io/CheeseComics-Paperback-ia/
 - GlobalComix
 - YSK Comics
 - RCO Comics
-
-All extensions are built for Paperback 0.8.
 
 ## Build and deployment
 

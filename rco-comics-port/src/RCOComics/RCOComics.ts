@@ -1,7 +1,9 @@
+// Ported to Paperback 0.9 from CheeseComics-Paperback-ia (Apache-2.0); see NOTICE.
 import {
-    BadgeColor, Chapter, ChapterDetails, ChapterProviding, ContentRating,
-    HomePageSectionsProviding, HomeSection, HomeSectionType, MangaProviding, PagedResults,
-    PartialSourceManga, Request, SearchField, SearchRequest, SearchResultsProviding, SourceInfo, SourceIntents, SourceManga, TagSection,
+    Chapter, ChapterDetails, ChapterProviding, ContentRating,
+    DiscoverSectionProviding, DiscoverSectionItem, MangaProviding, Metadata,
+    PagedResults, SearchQuery, SearchResultItem, SearchResultsProviding,
+    ExtensionInfo, SourceIntents, SourceBadge, SourceDeveloper, Tag, TagSection,
 } from '@paperback/types'
 import type { CheerioAPI } from 'cheerio'
 import {
@@ -10,16 +12,22 @@ import {
     parseIsoDate, searchUrl, slugFromHref, browseUrl, urlHost,
 } from './parser'
 
-export const RCOComicsInfo: SourceInfo = {
+// ExtensionInfo replaces SourceInfo
+export const RCOComicsInfo: ExtensionInfo = {
     version: '1.0.0',
     name: 'RCO Comics',
     icon: 'icon.png',
-    author: 'Cheese10',
+    developers: [{ name: 'Cheese10' }],
     description: 'Western superhero and comic issues from readcomicsonline.lol (DC, Marvel, Image and more).',
     contentRating: ContentRating.MATURE,
     websiteBaseURL: WEB_URL,
-    sourceTags: [{ text: 'Comics', type: BadgeColor.GREY }],
-    intents: SourceIntents.MANGA_CHAPTERS | SourceIntents.HOMEPAGE_SECTIONS,
+    language: 'en',
+    badges: [{ label: 'Comics', textColor: '#FFFFFF', backgroundColor: '#808080' }],
+    capabilities: [
+        SourceIntents.CHAPTER_PROVIDING,
+        SourceIntents.DISCOVER_SECTION_PROVIDING,
+        SourceIntents.SEARCH_RESULT_PROVIDING,
+    ],
 }
 
 interface LdSeries {
@@ -33,46 +41,48 @@ interface LdSeries {
     genre?: string[] | string
 }
 
-export class RCOComics implements SearchResultsProviding, MangaProviding, ChapterProviding, HomePageSectionsProviding {
+export class RCOComics implements SearchResultsProviding, MangaProviding, ChapterProviding, DiscoverSectionProviding {
     constructor(private cheerio: CheerioAPI) {}
 
-    readonly requestManager = App.createRequestManager({
-        requestsPerSecond: 4,
-        requestTimeout: 30000,
-        interceptor: {
-            interceptRequest: async (request: Request) => {
-                const host = urlHost(request.url)
-                const headers: Record<string, string> = { ...(request.headers ?? {}) }
-                if (host === 'readcomicsonline.lol' || host === 'www.readcomicsonline.lol') {
-                    headers['Referer'] = `${WEB_URL}/`
-                } else if (host === 'cdn.readcomicsonline.lol') {
-                    headers['Referer'] = `${WEB_URL}/`
-                }
-                request.headers = headers
-                return request
-            },
-            interceptResponse: async response => response,
-        },
-    })
-
     private async fetchJson<T>(url: string): Promise<T> {
-        const response = await this.requestManager.schedule(App.createRequest({ url, method: 'GET' }), 1)
-        if (response.status !== 200) throw new Error(`RCO Comics returned HTTP ${response.status} for ${url}`)
-        return JSON.parse(response.data ?? '') as T
+        const response = await Application.scheduleRequest({
+            url,
+            method: 'GET',
+            headers: this.buildHeaders(url),
+        })
+        const [resp, data] = response
+        if (resp.status !== 200) throw new Error(`RCO Comics returned HTTP ${resp.status} for ${url}`)
+        return JSON.parse(Application.arrayBufferToUTF8String(data)) as T
     }
 
     private async fetchHtml(url: string): Promise<string> {
-        const response = await this.requestManager.schedule(App.createRequest({ url, method: 'GET' }), 1)
-        if (response.status !== 200) throw new Error(`RCO Comics returned HTTP ${response.status} for ${url}`)
-        return response.data ?? ''
+        const response = await Application.scheduleRequest({
+            url,
+            method: 'GET',
+            headers: this.buildHeaders(url),
+        })
+        const [resp, data] = response
+        if (resp.status !== 200) throw new Error(`RCO Comics returned HTTP ${resp.status} for ${url}`)
+        return Application.arrayBufferToUTF8String(data)
     }
 
-    private toPartial(c: BrowseComic) {
-        return App.createPartialSourceManga({
+    private buildHeaders(url: string): Record<string, string> {
+        const host = urlHost(url)
+        const headers: Record<string, string> = {}
+        if (host === 'readcomicsonline.lol' || host === 'www.readcomicsonline.lol') {
+            headers['Referer'] = `${WEB_URL}/`
+        } else if (host === 'cdn.readcomicsonline.lol') {
+            headers['Referer'] = `${WEB_URL}/`
+        }
+        return headers
+    }
+
+    private toPartial(c: BrowseComic): SearchResultItem {
+        return {
             mangaId: c.slug,
             title: c.title || 'Untitled',
-            image: imageUrl(c.cover) ?? '',
-        })
+            imageUrl: imageUrl(c.cover) ?? '',
+        }
     }
 
     getMangaShareUrl(mangaId: string): string {
@@ -96,26 +106,29 @@ export class RCOComics implements SearchResultsProviding, MangaProviding, Chapte
         const author = personName(series.author)
         const artist = personName(series.creator) || author
         const genres = Array.isArray(series.genre) ? series.genre : (typeof series.genre === 'string' ? [series.genre] : [])
-        return App.createSourceManga({
-            id: mangaId,
-            mangaInfo: App.createMangaInfo({
-                titles: [series.name],
-                image: imageUrl(series.image) ?? '',
-                author,
-                artist,
+        return {
+            mangaId,
+            mangaInfo: {
+                thumbnailUrl: imageUrl(series.image) ?? '',
+                synopsis: series.description ?? '',
+                primaryTitle: series.name,
+                secondaryTitles: [],
+                contentRating: ContentRating.MATURE,
                 status: 'Unknown',
-                desc: series.description ?? '',
-                tags: genres.length ? [App.createTagSection({
+                artist,
+                author,
+                tagGroups: genres.length ? [{
                     id: 'genre',
-                    label: 'Genres',
-                    tags: genres.map(g => App.createTag({ id: `genre.${g.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, label: g })),
-                })] : [],
-            }),
-        })
+                    title: 'Genres',
+                    tags: genres.map(g => ({ id: `genre.${g.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, title: g })),
+                }] : [],
+            },
+        }
     }
 
-    async getChapters(mangaId: string): Promise<Chapter[]> {
-        const html = await this.fetchHtml(detailUrl(mangaId))
+    // ChapterProviding: getChapters takes SourceManga
+    async getChapters(sourceManga: SourceManga, _sinceDate?: Date): Promise<Chapter[]> {
+        const html = await this.fetchHtml(detailUrl(sourceManga.mangaId))
         const items = (extractNextJsonArray(html, '"issues":', 'slug') ?? []) as IssueItem[]
         const valid = items.filter(x => x && typeof x.slug === 'string' && x.slug.trim())
         if (!valid.length) throw new Error('RCO Comics returned no issues')
@@ -125,19 +138,22 @@ export class RCOComics implements SearchResultsProviding, MangaProviding, Chapte
         for (const it of valid) {
             if (seen.has(it.slug)) continue
             seen.add(it.slug)
-            chapters.push(App.createChapter({
-                id: it.slug,
-                name: (it.title ?? '').trim() || `Issue ${it.slug}`,
+            chapters.push({
+                chapterId: it.slug,
+                sourceManga,
+                langCode: 'en',
                 chapNum: Number(it.slug) || 0,
+                title: (it.title ?? '').trim() || `Issue ${it.slug}`,
                 sortingIndex: sorting.get(it.slug) ?? 0,
-                time: parseIsoDate(it.releaseDate),
-            }))
+                publishDate: parseIsoDate(it.releaseDate),
+            })
         }
         return chapters
     }
 
-    async getChapterDetails(mangaId: string, chapterId: string): Promise<ChapterDetails> {
-        const html = await this.fetchHtml(issueUrl(mangaId, chapterId))
+    // ChapterProviding: getChapterDetails takes Chapter
+    async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
+        const html = await this.fetchHtml(issueUrl(chapter.sourceManga.mangaId, chapter.chapterId))
         const rawPages = (extractNextJsonArray(html, '"pages":', 'url') ?? []) as PageItem[]
         const items = rawPages.filter(p => p && imageUrl(p.url))
             .slice()
@@ -151,49 +167,34 @@ export class RCOComics implements SearchResultsProviding, MangaProviding, Chapte
             urls.push(u)
         }
         if (!urls.length) throw new Error('RCO Comics returned no page images for this issue')
-        return App.createChapterDetails({ id: chapterId, mangaId, pages: urls })
+        return { id: chapter.chapterId, mangaId: chapter.sourceManga.mangaId, type: 'images', pages: urls }
     }
 
-    async getHomePageSections(cb: (section: HomeSection) => void): Promise<void> {
-        const sections = [
-            App.createHomeSection({ id: 'popular', title: 'Popular', containsMoreItems: true, type: HomeSectionType.singleRowNormal, items: [] }),
-            App.createHomeSection({ id: 'latest', title: 'Latest Updates', containsMoreItems: true, type: HomeSectionType.singleRowNormal, items: [] }),
+    // DiscoverSectionProviding
+    async getDiscoverSections(): Promise<any[]> {
+        return [
+            { id: 'popular', title: 'Popular', type: 'singleRowNormal' },
+            { id: 'latest', title: 'Latest Updates', type: 'singleRowNormal' },
         ]
-        for (const s of sections) cb(s)
-        await Promise.all([
-            this.fetchJson<BrowseResponse>(browseUrl(1, false)).then(dto => {
-                sections[0].items = (dto.comics ?? []).map(c => this.toPartial(c))
-                cb(sections[0])
-            }),
-            this.fetchJson<BrowseResponse>(browseUrl(1, true)).then(dto => {
-                sections[1].items = (dto.comics ?? []).map(c => this.toPartial(c))
-                cb(sections[1])
-            }),
-        ])
     }
 
-    async getViewMoreItems(sectionId: string, metadata: { page?: number } | undefined): Promise<PagedResults> {
-        if (sectionId !== 'popular' && sectionId !== 'latest') throw new Error(`Unknown RCO Comics section: ${sectionId}`)
+    async getDiscoverSectionItems(section: any, metadata?: Metadata): Promise<PagedResults<DiscoverSectionItem>> {
         const page = metadata?.page ?? 1
-        const dto = await this.fetchJson<BrowseResponse>(browseUrl(page, sectionId === 'latest'))
-        return App.createPagedResults({
-            results: (dto.comics ?? []).map(c => this.toPartial(c)),
+        const dto = await this.fetchJson<BrowseResponse>(browseUrl(page, section.id === 'latest'))
+        return {
+            items: (dto.comics ?? []).map(c => this.toPartial(c)),
             metadata: dto.hasMore ? { page: page + 1 } : undefined,
-        })
+        }
     }
 
-    async getSearchTags(): Promise<TagSection[]> { return [] }
-    async getSearchFields(): Promise<SearchField[]> {
-        return [App.createSearchField({ id: 'title', name: 'Title', placeholder: 'Search comics' })]
-    }
-
-    async getSearchResults(request: SearchRequest, metadata: { page?: number } | undefined): Promise<PagedResults> {
-        const query = (request.title ?? '').trim()
-        if (!query) return App.createPagedResults({ results: [], metadata: undefined })
-        const html = await this.fetchHtml(searchUrl(query))
+    // SearchResultsProviding
+    async getSearchResults(query: SearchQuery<Metadata>, metadata: Metadata | undefined, _sortingOption: any): Promise<PagedResults<SearchResultItem>> {
+        const q = (query.title ?? '').trim()
+        if (!q) return { items: [], metadata: undefined }
+        const html = await this.fetchHtml(searchUrl(q))
         const $ = this.cheerio.load(html)
         const seen = new Set<string>()
-        const results: PartialSourceManga[] = []
+        const items: SearchResultItem[] = []
         $('a[href^="/comic/"]').each((_, el) => {
             const href = $(el).attr('href') ?? ''
             const img = $(el).find('img').first()
@@ -202,12 +203,24 @@ export class RCOComics implements SearchResultsProviding, MangaProviding, Chapte
             const slug = slugFromHref(href)
             if (!slug || seen.has(slug)) return
             seen.add(slug)
-            results.push(App.createPartialSourceManga({
+            items.push({
                 mangaId: slug,
                 title: alt.slice(0, -' comic cover'.length) || $(el).text().trim() || slug,
-                image: imageUrl(img.attr('src')) ?? '',
-            }))
+                imageUrl: imageUrl(img.attr('src')) ?? '',
+            })
         })
-        return App.createPagedResults({ results, metadata: undefined })
+        return { items, metadata: undefined }
+    }
+
+    async getSortingOptions(_query: SearchQuery<Metadata>): Promise<any[]> {
+        return []
+    }
+
+    async getSearchTags(): Promise<TagSection[]> {
+        return []
+    }
+
+    async getAdvancedSearchForm(_query: SearchQuery<Metadata>): Promise<any> {
+        return undefined
     }
 }

@@ -1,8 +1,9 @@
-// Ported to Paperback 0.8 from Keiyoushi's Mihon extension src/all/globalcomix (Apache-2.0); see NOTICE.
+// Ported to Paperback 0.9 from Keiyoushi's Mihon extension src/all/globalcomix (Apache-2.0); see NOTICE.
 import {
-    BadgeColor, Chapter, ChapterDetails, ChapterProviding, ContentRating,
-    HomePageSectionsProviding, HomeSection, HomeSectionType, MangaProviding, PagedResults,
-    Request, SearchField, SearchRequest, SearchResultsProviding, SourceInfo, SourceIntents, SourceManga, TagSection,
+    Chapter, ChapterDetails, ChapterProviding, ContentRating,
+    DiscoverSectionProviding, DiscoverSectionItem, MangaProviding, Metadata,
+    PagedResults, SearchQuery, SearchResultItem, SearchResultsProviding,
+    ExtensionInfo, SourceIntents, SourceBadge, SourceDeveloper, Tag, TagSection,
 } from '@paperback/types'
 import type { CheerioAPI } from 'cheerio'
 import {
@@ -11,16 +12,22 @@ import {
     readV2Url, releasesUrl, searchUrl, titleToSlug, urlHost,
 } from './parser'
 
-export const GlobalComixInfo: SourceInfo = {
+// ExtensionInfo replaces SourceInfo
+export const GlobalComixInfo: ExtensionInfo = {
     version: '1.0.2',
     name: 'GlobalComix',
     icon: 'icon.png',
-    author: 'Cheese10',
+    developers: [{ name: 'Cheese10' }],
     description: 'Comics from globalcomix.com via its public API. Gold/locked chapters are listed with a lock marker but cannot be read without an account.',
     contentRating: ContentRating.MATURE,
     websiteBaseURL: WEB_URL,
-    sourceTags: [{ text: 'Comics', type: BadgeColor.GREY }],
-    intents: SourceIntents.MANGA_CHAPTERS | SourceIntents.HOMEPAGE_SECTIONS,
+    language: 'en',
+    badges: [{ label: 'Comics', textColor: '#FFFFFF', backgroundColor: '#808080' }],
+    capabilities: [
+        SourceIntents.CHAPTER_PROVIDING,
+        SourceIntents.DISCOVER_SECTION_PROVIDING,
+        SourceIntents.SEARCH_RESULT_PROVIDING,
+    ],
 }
 
 interface PaginatedComics {
@@ -48,49 +55,42 @@ const SECTIONS = {
     latest: { title: 'Latest', sort: 'recent' },
 }
 
-export class GlobalComix implements SearchResultsProviding, MangaProviding, ChapterProviding, HomePageSectionsProviding {
+export class GlobalComix implements SearchResultsProviding, MangaProviding, ChapterProviding, DiscoverSectionProviding {
     constructor(private cheerio: CheerioAPI) {}
 
-    readonly requestManager = App.createRequestManager({
-        // Same rate as the reference extension's rateLimit(3).
-        requestsPerSecond: 3,
-        requestTimeout: 30000,
-        interceptor: {
-            interceptRequest: async (request: Request) => {
-                // The API requires these headers (x-gc-identmode: cookie = anonymous session).
-                // Only add a Referer for the site's own hosts; never touch the User-Agent.
-                const host = urlHost(request.url)
-                const headers: Record<string, string> = { ...(request.headers ?? {}) }
-                if (host === 'api.globalcomix.com') {
-                    headers['x-gc-client'] = CLIENT_ID
-                    headers['x-gc-identmode'] = 'cookie'
-                    headers['Referer'] = `${WEB_URL}/`
-                } else if (host === 'globalcomix.com' || host === 'www.globalcomix.com') {
-                    headers['Referer'] = `${WEB_URL}/`
-                }
-                request.headers = headers
-                return request
-            },
-            interceptResponse: async response => response,
-        },
-    })
-
     private async fetchJson<T>(url: string): Promise<T> {
-        const response = await this.requestManager.schedule(App.createRequest({ url, method: 'GET' }), 1)
-        if (response.status !== 200) throw new Error(`GlobalComix returned HTTP ${response.status} for ${url}`)
-        return JSON.parse(response.data ?? '') as T
+        const response = await Application.scheduleRequest({
+            url,
+            method: 'GET',
+            headers: this.buildHeaders(url),
+        })
+        const [resp, data] = response
+        if (resp.status !== 200) throw new Error(`GlobalComix returned HTTP ${resp.status} for ${url}`)
+        return JSON.parse(Application.arrayBufferToUTF8String(data)) as T
     }
 
-    private toPartial(comic: ComicResult) {
-        return App.createPartialSourceManga({
+    private buildHeaders(url: string): Record<string, string> {
+        const host = urlHost(url)
+        const headers: Record<string, string> = {}
+        if (host === 'api.globalcomix.com') {
+            headers['x-gc-client'] = CLIENT_ID
+            headers['x-gc-identmode'] = 'cookie'
+            headers['Referer'] = `${WEB_URL}/`
+        } else if (host === 'globalcomix.com' || host === 'www.globalcomix.com') {
+            headers['Referer'] = `${WEB_URL}/`
+        }
+        return headers
+    }
+
+    private toPartial(comic: ComicResult): SearchResultItem {
+        return {
             mangaId: String(comic.id),
             title: comic.name,
-            image: imageUrl(comic.image_url) ?? '',
-        })
+            imageUrl: imageUrl(comic.image_url) ?? '',
+        }
     }
 
     getMangaShareUrl(mangaId: string): string {
-        // UNVERIFIED: the numeric comic id is not a web slug; the app only gives us the id here.
         return `${WEB_URL}/c/${mangaId}`
     }
 
@@ -98,30 +98,32 @@ export class GlobalComix implements SearchResultsProviding, MangaProviding, Chap
         const dto = await this.fetchJson<SingleComic>(comicUrl(mangaId))
         const comic = dto.payload?.results
         if (!comic) throw new Error(`GlobalComix returned no comic for id ${mangaId}`)
-        return App.createSourceManga({
-            id: String(comic.id),
-            mangaInfo: App.createMangaInfo({
-                titles: [comic.name],
-                image: imageUrl(comic.image_url) ?? '',
-                author: comic.artist?.roman_name ?? comic.artist?.name ?? '',
-                artist: comic.artist?.roman_name ?? comic.artist?.name ?? '',
-                // Same status mapping as the reference extension.
+        return {
+            mangaId: String(comic.id),
+            mangaInfo: {
+                thumbnailUrl: imageUrl(comic.image_url) ?? '',
+                synopsis: comic.description ?? '',
+                primaryTitle: comic.name,
+                secondaryTitles: [],
+                contentRating: ContentRating.MATURE,
                 status: comic.status_name === 'Ongoing' || comic.status_name === 'Preview' ? 'Ongoing'
                     : comic.status_name === 'Finished' ? 'Completed'
                         : comic.status_name === 'On hold' ? 'Hiatus'
                             : comic.status_name === 'Cancelled' ? 'Cancelled' : 'Unknown',
-                desc: comic.description ?? '',
-                tags: comic.category_name ? [App.createTagSection({
+                artist: comic.artist?.roman_name ?? comic.artist?.name ?? '',
+                author: comic.artist?.roman_name ?? comic.artist?.name ?? '',
+                tagGroups: comic.category_name ? [{
                     id: 'genre',
-                    label: 'Genre',
-                    tags: [App.createTag({ id: `genre.${titleToSlug(comic.category_name)}`, label: comic.category_name })],
-                })] : [],
-            }),
-        })
+                    title: 'Genre',
+                    tags: [{ id: `genre.${titleToSlug(comic.category_name)}`, title: comic.category_name }],
+                }] : [],
+            },
+        }
     }
 
-    async getChapters(mangaId: string): Promise<Chapter[]> {
-        const dto = await this.fetchJson<PaginatedReleases>(releasesUrl(mangaId))
+    // ChapterProviding: getChapters takes SourceManga
+    async getChapters(sourceManga: SourceManga, _sinceDate?: Date): Promise<Chapter[]> {
+        const dto = await this.fetchJson<PaginatedReleases>(releasesUrl(sourceManga.mangaId))
         const releases = dto.payload?.results ?? []
         if (!releases.length) throw new Error('GlobalComix returned no chapters')
         const sorting = chapterSortingIndexes(releases)
@@ -130,19 +132,22 @@ export class GlobalComix implements SearchResultsProviding, MangaProviding, Chap
         for (const release of releases) {
             if (seen.has(release.key)) continue
             seen.add(release.key)
-            chapters.push(App.createChapter({
-                id: release.key,
-                name: chapterDisplayName(release),
+            chapters.push({
+                chapterId: release.key,
+                sourceManga,
+                langCode: 'en',
                 chapNum: Number(release.chapter) || 0,
+                title: chapterDisplayName(release),
                 sortingIndex: sorting.get(release.key) ?? 0,
-                time: parseApiDate(release.published_time),
-            }))
+                publishDate: parseApiDate(release.published_time),
+            })
         }
         return chapters
     }
 
-    async getChapterDetails(mangaId: string, chapterId: string): Promise<ChapterDetails> {
-        const dto = await this.fetchJson<SingleChapter>(readV2Url(chapterId))
+    // ChapterProviding: getChapterDetails takes Chapter
+    async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
+        const dto = await this.fetchJson<SingleChapter>(readV2Url(chapter.chapterId))
         const pages = dto.payload?.results.page_objects
         if (!pages?.length) {
             throw new Error('No readable pages were found. If this is a 🔒 chapter, it needs a GlobalComix account and is not readable in this source.')
@@ -156,53 +161,49 @@ export class GlobalComix implements SearchResultsProviding, MangaProviding, Chap
             urls.push(url)
         }
         if (!urls.length) throw new Error('No readable pages were found')
-        return App.createChapterDetails({ id: chapterId, mangaId, pages: urls })
+        return { id: chapter.chapterId, mangaId: chapter.sourceManga.mangaId, type: 'images', pages: urls }
     }
 
-    async getHomePageSections(cb: (section: HomeSection) => void): Promise<void> {
-        const sections = Object.entries(SECTIONS).map(([id, cfg]) =>
-            App.createHomeSection({ id, title: cfg.title, containsMoreItems: true, type: HomeSectionType.singleRowNormal, items: [] }))
-        for (const section of sections) cb(section)
-
-        await Promise.all(sections.map(async section => {
-            const dto = await this.fetchJson<PaginatedComics>(searchUrl(1, SECTIONS[section.id as keyof typeof SECTIONS].sort))
-            section.items = (dto.payload?.results ?? []).map(c => this.toPartial(c))
-            cb(section)
-        }))
+    // DiscoverSectionProviding
+    async getDiscoverSections(): Promise<any[]> {
+        return Object.entries(SECTIONS).map(([id, cfg]) => ({ id, title: cfg.title, type: 'singleRowNormal' }))
     }
 
-    async getViewMoreItems(sectionId: string, metadata: { page?: number } | undefined): Promise<PagedResults> {
-        const section = SECTIONS[sectionId as keyof typeof SECTIONS]
-        if (!section) throw new Error(`Unknown GlobalComix section: ${sectionId}`)
+    async getDiscoverSectionItems(section: any, metadata?: Metadata): Promise<PagedResults<DiscoverSectionItem>> {
+        const sectionConfig = SECTIONS[section.id as keyof typeof SECTIONS]
+        if (!sectionConfig) throw new Error(`Unknown GlobalComix section: ${section.id}`)
         const page = metadata?.page ?? 1
-        const dto = await this.fetchJson<PaginatedComics>(searchUrl(page, section.sort))
+        const dto = await this.fetchJson<PaginatedComics>(searchUrl(page, sectionConfig.sort))
         const payload = dto.payload
         const hasNext = payload ? payload.pagination.page < payload.pagination.total_pages : false
-        return App.createPagedResults({
-            results: (payload?.results ?? []).map(c => this.toPartial(c)),
+        return {
+            items: (payload?.results ?? []).map(c => this.toPartial(c)),
             metadata: hasNext ? { page: page + 1 } : undefined,
-        })
+        }
     }
 
-    async getSearchTags(): Promise<TagSection[]> {
-        // The reference extension has no filters: the API search only takes q/sort/p/lang.
+    // SearchResultsProviding
+    async getSearchResults(query: SearchQuery<Metadata>, metadata: Metadata | undefined, _sortingOption: any): Promise<PagedResults<SearchResultItem>> {
+        const page = metadata?.page ?? 1
+        const q = (query.title ?? '').trim() || undefined
+        const dto = await this.fetchJson<PaginatedComics>(searchUrl(page, 'relevance', q))
+        const payload = dto.payload
+        const hasNext = payload ? payload.pagination.page < payload.pagination.total_pages : false
+        return {
+            items: (payload?.results ?? []).map(c => this.toPartial(c)),
+            metadata: hasNext ? { page: page + 1 } : undefined,
+        }
+    }
+
+    async getSortingOptions(_query: SearchQuery<Metadata>): Promise<any[]> {
         return []
     }
 
-    async getSearchFields(): Promise<SearchField[]> {
-        return [App.createSearchField({ id: 'title', name: 'Title', placeholder: 'Search GlobalComix' })]
+    async getSearchTags(): Promise<TagSection[]> {
+        return []
     }
 
-    async getSearchResults(request: SearchRequest, metadata: { page?: number } | undefined): Promise<PagedResults> {
-        const page = metadata?.page ?? 1
-        const query = (request.title ?? '').trim() || undefined
-        // Same as the reference: keyword search uses sort=relevance.
-        const dto = await this.fetchJson<PaginatedComics>(searchUrl(page, 'relevance', query))
-        const payload = dto.payload
-        const hasNext = payload ? payload.pagination.page < payload.pagination.total_pages : false
-        return App.createPagedResults({
-            results: (payload?.results ?? []).map(c => this.toPartial(c)),
-            metadata: hasNext ? { page: page + 1 } : undefined,
-        })
+    async getAdvancedSearchForm(_query: SearchQuery<Metadata>): Promise<any> {
+        return undefined
     }
 }

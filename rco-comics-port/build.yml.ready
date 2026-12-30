@@ -28,13 +28,13 @@ jobs:
             if [ -f "$bundle" ]; then unzip -q -o "$bundle"; fi
           done
 
-          # Update the Paperback 0.8 repository metadata before bundling.
+          # Update the Paperback 0.9 repository metadata before bundling.
           node <<'NODE'
           const fs = require('node:fs');
           const packagePath = 'paperback-internet-archive/package.json';
           const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf8'));
           pkg.repositoryName = "Cheese's Comics Extensions";
-          pkg.description = 'Paperback 0.8 extensions: Internet Archive, XOXO Comics, BatCave, ReadComicOnline, ZipComic, ReadAllComics, Digital Comic Museum, GlobalComix, YSK Comics and RCO Comics.';
+          pkg.description = 'Paperback 0.9 extensions: Internet Archive, XOXO Comics, BatCave, ReadComicOnline, ZipComic, ReadAllComics, Digital Comic Museum, GlobalComix, YSK Comics and RCO Comics.';
           pkg.repository = {
             type: 'git',
             url: 'git+https://github.com/kasekruger-png/CheeseComics-Paperback-ia.git'
@@ -136,7 +136,7 @@ jobs:
         run: GITHUB_REPOSITORY='kasekruger-png/CheeseComics-Paperback-ia' npm run bundle
         working-directory: paperback-internet-archive
 
-      - name: Correct the Paperback 0.8 install URL
+      - name: Correct the Paperback 0.9 install URL
         run: |
           node <<'NODE'
           const fs = require('node:fs');

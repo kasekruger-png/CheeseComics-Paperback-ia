@@ -127,7 +127,7 @@ async function main() {
         assert.ok(!p.startsWith('data:'), 'Must not return Base64 data: URL')
     }
 
-    // Test B: Built-in CBZ extraction & honest Paperback 0.8.11 limitation reporting
+    // Test B: Built-in CBZ extraction & honest Paperback 0.9+ limitation reporting
     await assert.rejects(
         () => src.getChapterDetails('builtin', 'B-cbz-extract'),
         e => e.message.includes('CBZ_EXTRACTED_OK: 3 pages validated') && e.message.includes('pages/1.png') && e.message.includes('pages/10.png'),

@@ -1,7 +1,8 @@
 import {
-    BadgeColor, Chapter, ChapterDetails, ChapterProviding, ContentRating,
-    HomePageSectionsProviding, HomeSection, HomeSectionType, MangaProviding, PagedResults,
-    Request, SearchField, SearchRequest, SearchResultsProviding, SourceInfo, SourceIntents, SourceManga, TagSection,
+    Chapter, ChapterDetails, ChapterProviding, ContentRating,
+    DiscoverSectionProviding, DiscoverSectionItem, MangaProviding, Metadata,
+    PagedResults, SearchQuery, SearchResultItem, SearchResultsProviding,
+    ExtensionInfo, SourceIntents, SourceBadge, SourceDeveloper, Tag, TagSection,
 } from '@paperback/types'
 import type { CheerioAPI } from 'cheerio'
 import {
@@ -10,16 +11,22 @@ import {
     latestComicsUrl, parseApiDate, searchUrl, urlHost, writerName,
 } from './parser'
 
-export const YskComicsInfo: SourceInfo = {
+// ExtensionInfo replaces SourceInfo
+export const YskComicsInfo: ExtensionInfo = {
     version: '1.0.0',
     name: 'YSK Comics',
     icon: 'icon.png',
-    author: 'Cheese10',
+    developers: [{ name: 'Cheese10' }],
     description: 'Read comics online from ysk-comics.com (English).',
     contentRating: ContentRating.MATURE,
     websiteBaseURL: WEB_URL,
-    sourceTags: [{ text: 'Comics', type: BadgeColor.GREY }],
-    intents: SourceIntents.MANGA_CHAPTERS | SourceIntents.HOMEPAGE_SECTIONS,
+    language: 'en',
+    badges: [{ label: 'Comics', textColor: '#FFFFFF', backgroundColor: '#808080' }],
+    capabilities: [
+        SourceIntents.CHAPTER_PROVIDING,
+        SourceIntents.DISCOVER_SECTION_PROVIDING,
+        SourceIntents.SEARCH_RESULT_PROVIDING,
+    ],
 }
 
 type BestResponse = { data?: YskComic[] | null } | null
@@ -31,42 +38,39 @@ type ImagesResponse = { data?: unknown[] | null } | null
 const SECTION_IDS = ['popular', 'latest'] as const
 type SectionId = typeof SECTION_IDS[number]
 
-export class YskComics implements SearchResultsProviding, MangaProviding, ChapterProviding, HomePageSectionsProviding {
+export class YskComics implements SearchResultsProviding, MangaProviding, ChapterProviding, DiscoverSectionProviding {
     constructor(private cheerio: CheerioAPI) {}
 
-    readonly requestManager = App.createRequestManager({
-        requestsPerSecond: 4,
-        requestTimeout: 30000,
-        interceptor: {
-            interceptRequest: async (request: Request) => {
-                const host = urlHost(request.url)
-                const headers: Record<string, string> = { ...(request.headers ?? {}) }
-                if (host === 'api.ysk-comics.com') {
-                    headers['X-Localization'] = 'en'
-                    headers['Accept'] = 'application/json'
-                    headers['Referer'] = `${WEB_URL}/`
-                } else if (host === 'www.ysk-comics.com' || host === 'ysk-comics.com' || host === 'cdn.ysk-comics.com') {
-                    headers['Referer'] = `${WEB_URL}/`
-                }
-                request.headers = headers
-                return request
-            },
-            interceptResponse: async response => response,
-        },
-    })
-
     private async fetchJson<T>(url: string): Promise<T> {
-        const response = await this.requestManager.schedule(App.createRequest({ url, method: 'GET' }), 1)
-        if (response.status !== 200) throw new Error(`YSK Comics returned HTTP ${response.status} for ${url}`)
-        return JSON.parse(response.data ?? '') as T
+        const response = await Application.scheduleRequest({
+            url,
+            method: 'GET',
+            headers: this.buildHeaders(url),
+        })
+        const [resp, data] = response
+        if (resp.status !== 200) throw new Error(`YSK Comics returned HTTP ${resp.status} for ${url}`)
+        return JSON.parse(Application.arrayBufferToUTF8String(data)) as T
     }
 
-    private toPartial(comic: YskComic) {
-        return App.createPartialSourceManga({
+    private buildHeaders(url: string): Record<string, string> {
+        const host = urlHost(url)
+        const headers: Record<string, string> = { 'User-Agent': '' } // Will be filled by scheduleRequest
+        if (host === 'api.ysk-comics.com') {
+            headers['X-Localization'] = 'en'
+            headers['Accept'] = 'application/json'
+            headers['Referer'] = `${WEB_URL}/`
+        } else if (host === 'www.ysk-comics.com' || host === 'ysk-comics.com' || host === 'cdn.ysk-comics.com') {
+            headers['Referer'] = `${WEB_URL}/`
+        }
+        return headers
+    }
+
+    private toPartial(comic: YskComic): SearchResultItem {
+        return {
             mangaId: comic.slug,
             title: comic.full_name || 'Untitled',
-            image: imageUrl(comic.image) ?? '',
-        })
+            imageUrl: imageUrl(comic.image) ?? '',
+        }
     }
 
     getMangaShareUrl(mangaId: string): string {
@@ -85,31 +89,34 @@ export class YskComics implements SearchResultsProviding, MangaProviding, Chapte
         const writer = writerName(comic.writer)
         const artist = (comic.artists ?? []).map(a => a?.name).filter(Boolean).join(', ') || writer
         const tags = (comic.genres ?? []).map(g => g?.name).filter((n): n is string => !!n)
-        return App.createSourceManga({
-            id: mangaId,
-            mangaInfo: App.createMangaInfo({
-                titles: [comic.full_name || 'Untitled'],
-                image: imageUrl(comic.image) ?? '',
-                author: writer,
-                artist,
+        return {
+            mangaId,
+            mangaInfo: {
+                thumbnailUrl: imageUrl(comic.image) ?? '',
+                synopsis: comic.description ?? '',
+                primaryTitle: comic.full_name || 'Untitled',
+                secondaryTitles: [],
+                contentRating: ContentRating.MATURE,
                 status,
-                desc: comic.description ?? '',
-                tags: tags.length ? [App.createTagSection({
+                artist,
+                author: writer,
+                tagGroups: tags.length ? [{
                     id: 'genre',
-                    label: 'Genres',
-                    tags: tags.map(t => App.createTag({ id: `genre.${t.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, label: t })),
-                })] : [],
-            }),
-        })
+                    title: 'Genres',
+                    tags: tags.map(t => ({ id: `genre.${t.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, title: t })),
+                }] : [],
+            },
+        }
     }
 
-    async getChapters(mangaId: string): Promise<Chapter[]> {
-        const first = await this.fetchJson<ChaptersResponse>(chaptersUrl(mangaId, 1))
+    // ChapterProviding: getChapters takes SourceManga
+    async getChapters(sourceManga: SourceManga, _sinceDate?: Date): Promise<Chapter[]> {
+        const first = await this.fetchJson<ChaptersResponse>(chaptersUrl(sourceManga.mangaId, 1))
         const items: YskChapterItem[] = [...(first?.data?.data_messages ?? [])]
         const totalPages = first?.data?.meta?.total_pages ?? 1
         // YSK returns 12 chapters per page regardless of per_page; fetch the rest sequentially.
         for (let page = 2; page <= totalPages; page++) {
-            const next = await this.fetchJson<ChaptersResponse>(chaptersUrl(mangaId, page))
+            const next = await this.fetchJson<ChaptersResponse>(chaptersUrl(sourceManga.mangaId, page))
             items.push(...(next?.data?.data_messages ?? []))
         }
         if (!items.length) throw new Error('YSK Comics returned no chapters')
@@ -120,18 +127,21 @@ export class YskComics implements SearchResultsProviding, MangaProviding, Chapte
         for (const item of items) {
             if (!item.slug || seen.has(item.slug)) continue
             seen.add(item.slug)
-            chapters.push(App.createChapter({
-                id: item.slug,
-                name: item.name || `Chapter ${item.rank ?? ''}`.trim(),
+            chapters.push({
+                chapterId: item.slug,
+                sourceManga,
+                langCode: 'en',
                 chapNum: Number(item.rank) || 0,
+                title: item.name || `Chapter ${item.rank ?? ''}`.trim(),
                 sortingIndex: sorting.get(item.slug) ?? 0,
-            }))
+            })
         }
         return chapters
     }
 
-    async getChapterDetails(mangaId: string, chapterId: string): Promise<ChapterDetails> {
-        const dto = await this.fetchJson<ImagesResponse>(chapterImagesUrl(chapterId))
+    // ChapterProviding: getChapterDetails takes Chapter
+    async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
+        const dto = await this.fetchJson<ImagesResponse>(chapterImagesUrl(chapter.chapterId))
         const seen = new Set<string>()
         const urls: string[] = []
         for (const entry of dto?.data ?? []) {
@@ -141,64 +151,58 @@ export class YskComics implements SearchResultsProviding, MangaProviding, Chapte
             urls.push(url)
         }
         if (!urls.length) throw new Error('YSK Comics returned no readable page images')
-        return App.createChapterDetails({ id: chapterId, mangaId, pages: urls })
+        return { id: chapter.chapterId, mangaId: chapter.sourceManga.mangaId, type: 'images', pages: urls }
     }
 
-    async getHomePageSections(cb: (section: HomeSection) => void): Promise<void> {
-        const sections: HomeSection[] = [
-            App.createHomeSection({ id: 'popular', title: 'Popular', containsMoreItems: false, type: HomeSectionType.singleRowNormal, items: [] }),
-            App.createHomeSection({ id: 'latest', title: 'Latest Updates', containsMoreItems: true, type: HomeSectionType.singleRowNormal, items: [] }),
+    // DiscoverSectionProviding
+    async getDiscoverSections(): Promise<any[]> {
+        return [
+            { id: 'popular', title: 'Popular', type: 'singleRowNormal' },
+            { id: 'latest', title: 'Latest Updates', type: 'singleRowNormal' },
         ]
-        for (const section of sections) cb(section)
-
-        await Promise.all([
-            this.fetchJson<BestResponse>(bestComicsUrl()).then(dto => {
-                sections[0].items = (dto?.data ?? []).map(c => this.toPartial(c))
-                cb(sections[0])
-            }),
-            this.fetchJson<LatestResponse>(latestComicsUrl(1)).then(dto => {
-                sections[1].items = (dto?.data?.data_messages ?? []).map(c => this.toPartial(c))
-                cb(sections[1])
-            }),
-        ])
     }
 
-    async getViewMoreItems(sectionId: string, metadata: { page?: number } | undefined): Promise<PagedResults> {
-        const sid = sectionId as SectionId
-        if (!SECTION_IDS.includes(sid)) throw new Error(`Unknown YSK Comics section: ${sectionId}`)
+    async getDiscoverSectionItems(section: any, metadata?: Metadata): Promise<PagedResults<DiscoverSectionItem>> {
+        const sid = section.id as SectionId
+        if (!SECTION_IDS.includes(sid)) throw new Error(`Unknown YSK Comics section: ${section.id}`)
         if (sid === 'popular') {
             const dto = await this.fetchJson<BestResponse>(bestComicsUrl())
-            return App.createPagedResults({ results: (dto?.data ?? []).map(c => this.toPartial(c)), metadata: undefined })
+            return { items: (dto?.data ?? []).map(c => this.toPartial(c)), metadata: undefined }
         }
         const page = metadata?.page ?? 1
         const dto = await this.fetchJson<LatestResponse>(latestComicsUrl(page))
         const block = dto?.data
         const totalPages = block?.meta?.total_pages ?? page
         const current = block?.meta?.current_page ?? page
-        return App.createPagedResults({
-            results: (block?.data_messages ?? []).map(c => this.toPartial(c)),
+        return {
+            items: (block?.data_messages ?? []).map(c => this.toPartial(c)),
             metadata: current < totalPages ? { page: current + 1 } : undefined,
-        })
+        }
+    }
+
+    // SearchResultsProviding
+    async getSearchResults(query: SearchQuery<Metadata>, metadata: Metadata | undefined, _sortingOption: any): Promise<PagedResults<SearchResultItem>> {
+        const page = metadata?.page ?? 1
+        const q = (query.title ?? '').trim() || undefined
+        const dto = await this.fetchJson<LatestResponse>(searchUrl(page, q))
+        const block = dto?.data
+        const totalPages = block?.meta?.total_pages ?? page
+        const current = block?.meta?.current_page ?? page
+        return {
+            items: (block?.data_messages ?? []).map(c => this.toPartial(c)),
+            metadata: current < totalPages ? { page: current + 1 } : undefined,
+        }
+    }
+
+    async getSortingOptions(_query: SearchQuery<Metadata>): Promise<any[]> {
+        return []
     }
 
     async getSearchTags(): Promise<TagSection[]> {
         return []
     }
 
-    async getSearchFields(): Promise<SearchField[]> {
-        return [App.createSearchField({ id: 'title', name: 'Title', placeholder: 'Search YSK Comics' })]
-    }
-
-    async getSearchResults(request: SearchRequest, metadata: { page?: number } | undefined): Promise<PagedResults> {
-        const page = metadata?.page ?? 1
-        const query = (request.title ?? '').trim() || undefined
-        const dto = await this.fetchJson<LatestResponse>(searchUrl(page, query))
-        const block = dto?.data
-        const totalPages = block?.meta?.total_pages ?? page
-        const current = block?.meta?.current_page ?? page
-        return App.createPagedResults({
-            results: (block?.data_messages ?? []).map(c => this.toPartial(c)),
-            metadata: current < totalPages ? { page: current + 1 } : undefined,
-        })
+    async getAdvancedSearchForm(_query: SearchQuery<Metadata>): Promise<any> {
+        return undefined
     }
 }
