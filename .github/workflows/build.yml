@@ -81,11 +81,11 @@ jobs:
           cp rco-comics-port/test/offline-rco.js paperback-internet-archive/test/offline-rco.js
 
       - name: Install
-        run: npm ci
+        run: npm install
         working-directory: paperback-internet-archive
 
       - name: Install correct @paperback types
-        run: npm install --save-dev @paperback/types@1.0.0-alpha.95 @paperback/toolchain@1.0.0-alpha.95
+        run: npm install @paperback/types@1.0.0-alpha.95 @paperback/toolchain@1.0.0-alpha.95 --save-dev
         working-directory: paperback-internet-archive
 
       - name: Type check
