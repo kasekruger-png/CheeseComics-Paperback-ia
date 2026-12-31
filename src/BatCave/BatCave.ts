@@ -2,11 +2,14 @@
 import {
     BasicRateLimiter,
     ContentRating,
+    CookieStorageInterceptor,
     DiscoverSectionType,
     type Chapter,
     type ChapterDetails,
     type ChapterProviding,
     type CloudflareBypassRequestProviding,
+    type Cookie,
+    type Request,
     type DiscoverSection,
     type DiscoverSectionItem,
     type DiscoverSectionProviding,
@@ -20,7 +23,8 @@ import {
     type SourceManga,
 } from '@paperback/types'
 import * as cheerio from 'cheerio'
-import { HeaderInterceptor, fetchText } from '../shared/http'
+import { PaperbackInterceptor } from '@paperback/types'
+import { fetchText } from '../shared/http'
 import { FilterSearchForm, readInput, readSelections, type FilterDef } from '../shared/searchForm'
 import {
     BASE_URL,
@@ -54,6 +58,24 @@ const FILTER_FORM = formEncode({
 })
 const pageSeg = (page: number): string => (page > 1 ? `page/${page}/` : '')
 
+class BatCaveRequestInterceptor extends PaperbackInterceptor {
+    override async interceptRequest(request: Request): Promise<Request> {
+        request.headers = {
+            ...(request.headers ?? {}),
+            referer: `${BASE_URL}/`,
+            origin: BASE_URL,
+            'user-agent': await Application.getDefaultUserAgent(),
+            accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+            'accept-language': 'en-US,en;q=0.5',
+            'sec-fetch-dest': 'document',
+            'sec-fetch-mode': 'navigate',
+            'sec-fetch-site': 'none',
+            'sec-fetch-user': '?1',
+        }
+        return request
+    }
+}
+
 function getPage(metadata?: Metadata): number {
     const page = (metadata as { page?: number } | undefined)?.page
     return typeof page === 'number' && page >= 1 ? page : 1
@@ -74,17 +96,31 @@ export class BatCave
         ignoreImages: true,
     })
 
-    private readonly headers = new HeaderInterceptor('batcave-headers', (_url, headers) => {
-        if (!headers['Referer']) headers['Referer'] = `${BASE_URL}/`
+    private readonly requestInterceptor = new BatCaveRequestInterceptor('batcave-headers')
+    private readonly cookieStorageInterceptor = new CookieStorageInterceptor({
+        storage: 'stateManager',
     })
 
     async initialise(): Promise<void> {
+        this.requestInterceptor.registerInterceptor()
+        this.cookieStorageInterceptor.registerInterceptor()
         this.rateLimiter.registerInterceptor()
-        this.headers.registerInterceptor()
     }
 
-    async cloudflareBypassCompleted(): Promise<void> {
-        // Cookies are managed by the Paperback runtime cookie store.
+    async cloudflareBypassCompleted(
+        _request: Request,
+        cookies: Cookie[],
+        _localStorage: Record<string, string>,
+    ): Promise<void> {
+        // Match the working Paperback 0.9 Batcave implementation: replace
+        // the persisted cookie set with the cookies returned by the challenge.
+        for (const cookie of this.cookieStorageInterceptor.cookies) {
+            this.cookieStorageInterceptor.deleteCookie(cookie)
+        }
+        for (const cookie of cookies) {
+            if (cookie.expires && cookie.expires.getTime() <= Date.now()) continue
+            this.cookieStorageInterceptor.setCookie(cookie)
+        }
     }
 
     private async send(
@@ -100,7 +136,7 @@ export class BatCave
             headers,
             body,
             referer: `${BASE_URL}/`,
-            cloudflareUrl: `${BASE_URL}/`,
+            cloudflareUrl: url,
             isChallenge: (status, text, response) => {
                 const finalPath = (response.url || url).replace(/^https?:\/\/[^/]+/, '').replace(/^\/+/, '')
                 const isRedirectedChallenge = finalPath.split('/')[0] === '_c'
