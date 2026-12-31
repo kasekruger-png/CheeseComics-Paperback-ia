@@ -1,7 +1,7 @@
 import { ContentRating, SourceIntents, type ExtensionInfo } from '@paperback/types'
 
 export default {
-    version: '1.0.3',
+    version: '1.0.4',
     name: 'BatCave',
     icon: 'icon.png',
     developers: [{ name: 'Cheese10' }],
