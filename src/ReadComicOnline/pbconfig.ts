@@ -1,7 +1,7 @@
 import { ContentRating, SourceIntents, type ExtensionInfo } from '@paperback/types'
 
 export default {
-    version: '1.1.0',
+    version: '1.1.1',
     name: 'ReadComicOnline',
     icon: 'icon.png',
     developers: [{ name: 'Cheese10' }],
