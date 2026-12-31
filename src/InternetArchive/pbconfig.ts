@@ -1,7 +1,7 @@
 import { ContentRating, SourceIntents, type ExtensionInfo } from '@paperback/types'
 
 export default {
-    version: '1.0.0',
+    version: '1.0.1',
     name: 'Internet Archive',
     icon: 'icon.png',
     developers: [{ name: 'Cheese10' }],
