@@ -37,7 +37,7 @@ export interface FetchOptions {
     body?: ArrayBuffer | object | string
     referer?: string
     cloudflareUrl?: string
-    isChallenge?: (status: number, body: string) => boolean
+    isChallenge?: (status: number, body: string, response: Response) => boolean
 }
 
 export async function fetchText(options: FetchOptions): Promise<string> {
@@ -55,7 +55,7 @@ export async function fetchText(options: FetchOptions): Promise<string> {
 
     if (options.cloudflareUrl) {
         const challenged = options.isChallenge
-            ? options.isChallenge(response.status, body)
+            ? options.isChallenge(response.status, body, response)
             : response.status === 403 || response.status === 503
         if (challenged) {
             throw new CloudflareError(
