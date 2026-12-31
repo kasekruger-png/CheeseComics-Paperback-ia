@@ -83,8 +83,8 @@ class BatCaveRequestInterceptor extends PaperbackInterceptor {
         data: ArrayBuffer,
     ): Promise<ArrayBuffer> {
         const finalPath = (response.url || request.url)
-            .replace(/^https?:\\/\\/[^/]+/, '')
-            .replace(/^\\/+/, '')
+            .replace(/^https?:\/\/[^/]+/, '')
+            .replace(/^\/+/, '')
         const body = data.byteLength <= 64 * 1024
             ? Application.arrayBufferToUTF8String(data)
             : ''
