@@ -102,7 +102,7 @@ export class BatCave
             referer: `${BASE_URL}/`,
             cloudflareUrl: `${BASE_URL}/`,
             isChallenge: (status, text, response) => {
-                const finalPath = (response.url || url).replace(/^https?:\\/\\/[^/]+/, '').replace(/^\\/+/, '')
+                const finalPath = (response.url || url).replace(/^https?:\/\/[^/]+/, '').replace(/^\/+/, '')
                 const isRedirectedChallenge = finalPath.split('/')[0] === '_c'
                 const isDleProofOfWork = text.length <= 64 * 1024 &&
                     (text.includes('"POST", "/_v"') ||
