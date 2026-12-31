@@ -101,7 +101,16 @@ export class BatCave
             body,
             referer: `${BASE_URL}/`,
             cloudflareUrl: `${BASE_URL}/`,
-            isChallenge: (status, text) => status === 403 || status === 503 || looksLikeGuardPage(text),
+            isChallenge: (status, text, response) => {
+                const finalPath = (response.url || url).replace(/^https?:\\/\\/[^/]+/, '').replace(/^\\/+/, '')
+                const isRedirectedChallenge = finalPath.split('/')[0] === '_c'
+                const isDleProofOfWork = text.length <= 64 * 1024 &&
+                    (text.includes('"POST", "/_v"') ||
+                        (text.includes('pow_nonce') && text.includes('pow_hash')))
+                return status === 403 || status === 503 ||
+                    response.headers?.['cf-mitigated'] === 'challenge' ||
+                    isRedirectedChallenge || isDleProofOfWork || looksLikeGuardPage(text)
+            },
         })
     }
 
