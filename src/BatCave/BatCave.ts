@@ -1,6 +1,7 @@
 // Ported to Paperback 0.9 from Keiyoushi's BatCave Mihon extension (Apache-2.0); see NOTICE.
 import {
     BasicRateLimiter,
+    CloudflareError,
     ContentRating,
     CookieStorageInterceptor,
     DiscoverSectionType,
@@ -10,6 +11,7 @@ import {
     type CloudflareBypassRequestProviding,
     type Cookie,
     type Request,
+    type Response,
     type DiscoverSection,
     type DiscoverSectionItem,
     type DiscoverSectionProviding,
@@ -73,6 +75,37 @@ class BatCaveRequestInterceptor extends PaperbackInterceptor {
             'sec-fetch-user': '?1',
         }
         return request
+    }
+
+    override async interceptResponse(
+        request: Request,
+        response: Response,
+        data: ArrayBuffer,
+    ): Promise<ArrayBuffer> {
+        const finalPath = (response.url || request.url)
+            .replace(/^https?:\\/\\/[^/]+/, '')
+            .replace(/^\\/+/, '')
+        const body = data.byteLength <= 64 * 1024
+            ? Application.arrayBufferToUTF8String(data)
+            : ''
+        const isDleProofOfWork = body.includes('"POST", "/_v"') ||
+            (body.includes('pow_nonce') && body.includes('pow_hash'))
+        const isChallenge =
+            response.headers?.['cf-mitigated'] === 'challenge' ||
+            finalPath.split('/')[0] === '_c' ||
+            isDleProofOfWork ||
+            looksLikeGuardPage(body)
+
+        if (isChallenge) {
+            throw new CloudflareError({
+                url: request.url,
+                method: request.method ?? 'GET',
+                headers: {
+                    'user-agent': await Application.getDefaultUserAgent(),
+                },
+            })
+        }
+        return data
     }
 }
 
