@@ -1,7 +1,7 @@
 import { ContentRating, SourceIntents, type ExtensionInfo } from '@paperback/types'
 
 export default {
-    version: '2.0.1',
+    version: '2.0.2',
     name: 'XOXO Comics',
     icon: 'icon.png',
     developers: [{ name: 'Cheese10' }],
